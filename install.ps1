@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string[]]$Skill = @('til', 'solid-eng-til', 'cover-letter-writing', 'rag-agent-builder', 'korean-job-discovery', 'incident-fix-report')
+    [string[]]$Skill = @('til', 'solid-eng-til', 'cover-letter-writing', 'rag-agent-builder', 'korean-job-discovery', 'incident-fix-report', 'work-update-email', 'monthly-maintenance-report')
 )
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
