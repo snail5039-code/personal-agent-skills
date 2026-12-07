@@ -23,6 +23,7 @@ python -m rag.chunk                   # 4. 청킹 -> output/chunks/base_500_60/S
 python -m rag.embed                   # 5. 임베딩 -> vectordb/
 python -m rag.embed --query "질문"     #    검색 확인
 python -m rag.agent "질문" --show-searches                       # 6. 에이전트에 질문
+python -m rag.agent --chat                                       #    대화 모드 (후속 질문)
 python -m rag.evaluate retrieval --golden data/<골든셋>.csv       # 7. 검색 평가
 python -m rag.evaluate agent --golden data/<골든셋>.csv --limit 5 #    에이전트 평가 (먼저 5문제)
 python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag #    기본 RAG와 비교
@@ -38,8 +39,8 @@ python -m rag.make_golden             # (골든셋이 없을 때) 초안 -> 반�
 | `rag/extract/` | 형식별 추출 (PDF / DOCX·PPTX·XLSX·CSV·HTML·MD·TXT·이미지 / HWP 등은 LibreOffice 변환) |
 | `rag/ocr.py`, `rag/figures.py` | 이미지 글자 OCR, 차트·도식 Vision 변환 |
 | `rag/chunk.py` | 본문=길이 기준(논문형은 문단), 표=행 단위+헤더 반복, 그림=통째로 |
-| `rag/embed.py`, `rag/retriever.py` | Chroma 임베딩, Hybrid(벡터+Kiwi BM25, RRF) + 앞뒤 청크 + 분야 보완 검색 |
-| `rag/agent.py` | 에이전트(재검색·보류) / 기본 RAG(1회 검색) |
+| `rag/embed.py`, `rag/retriever.py` | Chroma 임베딩, Hybrid(벡터+Kiwi BM25, RRF) + 앞뒤 청크 + 분야 보완 검색 (+ 선택 리랭커) |
+| `rag/agent.py` | 에이전트(재검색·보류·대화 기억) / 기본 RAG(1회 검색) |
 | `rag/evaluate.py` | 골든셋 평가 (검색 hit·MRR / 에이전트 정답률·근거 적중·보류) |
 
 결과: `output/extracted/`(추출), `output/chunks/`(청크), `output/eval/`(평가 report.md), `output/runs/agent_runs.jsonl`(질문별 실행 기록)

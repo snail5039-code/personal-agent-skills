@@ -119,6 +119,8 @@ def eval_retrieval(args):
         print(f"[경고] 청크에 없는 골든셋 파일명: {sorted(unknown)}")
     find = {s: (lambda q, s=s: getattr(r, s)(q, args.k)) for s in STRATEGIES}
     find["agent"] = lambda q: r.search(q, k=args.k)
+    if r.reranker:  # 리랭커를 켰으면 끈 결과도 같이 내서 효과를 비교한다
+        find["agent_norerank"] = lambda q: r.search(q, k=args.k, rerank=False)
     strategies = args.strategies.split(",") if args.strategies else list(find)
 
     results = []
@@ -153,7 +155,7 @@ def eval_retrieval(args):
 
 AGENT_COLUMNS = {"name": "그룹", "count": "문제", "answer_acc": "정답률", "citation_hit": "근거 쪽 적중",
                  "retrieval_hit": "검색 적중", "false_withhold": "잘못된 보류", "unans_withheld": "답변 불가 보류",
-                 "avg_searches": "평균 검색", "avg_sec": "평균 초"}
+                 "avg_searches": "평균 검색", "avg_sec": "평균 초", "avg_search_sec": "검색 초"}
 
 
 def make_judge():
@@ -190,7 +192,8 @@ def summarize_agent(name, rows):
             "false_withhold": mean(r["status"] == "withheld" for r in ans),
             "unans_withheld": mean(r["status"] == "withheld" for r in unans),
             "avg_searches": mean(r["n_searches"] for r in rows),
-            "avg_sec": mean(r["elapsed_sec"] for r in rows)}
+            "avg_sec": mean(r["elapsed_sec"] for r in rows),
+            "avg_search_sec": mean(r.get("search_sec") for r in rows)}
 
 
 FAILURES = {
@@ -212,7 +215,8 @@ def eval_agent(args):
     golden = golden[:args.limit or None]
 
     model = args.model or config.LLM_MODEL
-    opts = f"nb{args.neighbors}" + ("_fb" if args.domain_fallback else "") + f"_{config.PROMPT_VERSION}"
+    opts = (f"nb{args.neighbors}" + ("_fb" if args.domain_fallback else "") + ("_rr" if config.RERANKER_MODEL else "")
+            + f"_{config.PROMPT_VERSION}")
     name = "__".join([stem(args.golden), args.config, model, opts + ("_rag" if args.mode == "rag" else "")]
                      + ([args.tag] if args.tag else []))
     out = config.EVAL_DIR / "agent" / name
@@ -233,7 +237,7 @@ def eval_agent(args):
                 with tracing_context(enabled=False):  # 평가 중에는 LangSmith로 보내지 않는다 (호출이 많다)
                     run = runner.ask(q["question"], save=False)
                     row.update({k: run[k] for k in ("status", "answer", "judgement", "citations", "n_searches",
-                                                    "searches", "retrieved_chunk_ids", "elapsed_sec")})
+                                                    "searches", "retrieved_chunk_ids", "elapsed_sec", "search_sec")})
                     row.update(grade(judge, q, run, runner.retriever.by_id))
                 mark = "O" if row["correct"] else "X"
             except Exception as e:  # 한 문제 실패로 멈추지 않게 기록하고 다음 실행 때 다시 푼다

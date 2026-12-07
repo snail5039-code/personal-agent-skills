@@ -10,6 +10,7 @@
 - Hybrid로 k개 (표 질문도 Hybrid: MMR은 같은 표의 행 청크를 하나만 가져와 표 정답률이 낮았다)
 - domain을 주면 그 분야 결과에 전체 결과를 RRF로 섞는다 (분야를 잘못 고르면 정답률이 0.3까지 떨어졌다)
 - 찾은 청크마다 같은 쪽의 앞뒤 청크를 붙인다 (쪽은 찾았는데 답이 적힌 옆 청크가 빠지는 문제)
+- (선택) config.RERANKER_MODEL이 있으면 위 후보를 fetch_k개 받아 크로스인코더로 다시 정렬해 k개
 
 실행
     python -m rag.retriever "질문" [--domain 분야] [--strategy hybrid]
@@ -91,6 +92,10 @@ class Retriever:
         self.domains = sorted({r["domain"] for r in self.rows})
         self.store = get_store(name)
         self.bm25_index = BM25Search(self.rows, config.VECTORDB_DIR / f"bm25_{name}.pkl")
+        self.reranker = None
+        if config.RERANKER_MODEL:
+            from sentence_transformers import CrossEncoder
+            self.reranker = CrossEncoder(config.RERANKER_MODEL)
 
     # ---- 기본 검색 방식 ----
     def _rows(self, docs):
@@ -137,12 +142,21 @@ class Retriever:
                 blocks.append((rank, {**self.by_id[f"{prefix}/c{top:02d}"], "text": text, "chunk_ids": ids}))
         return [b for _, b in sorted(blocks, key=lambda x: x[0])]
 
-    def search(self, query, domain=None, k=None):
+    def rerank(self, query, hits, k):
+        scores = self.reranker.predict([(query, h["text"]) for h in hits])
+        return [h for _, h in sorted(zip(scores, hits), key=lambda x: -x[0])][:k]
+
+    def search(self, query, domain=None, k=None, rerank=None):
+        """rerank: None이면 리랭커가 설정돼 있을 때 쓴다 (평가에서 켜고 끈 결과를 비교할 때 False/True)"""
         k = k or self.k
+        rerank = bool(self.reranker) if rerank is None else rerank
+        n = self.fetch_k if rerank else k  # 리랭커는 후보를 넉넉히 받아 다시 고른다
         domain = domain if domain in self.domains else None
-        hits = self.hybrid(query, k, domain)
+        hits = self.hybrid(query, n, domain)
         if domain and self.domain_fallback:
-            hits = rrf(hits, self.hybrid(query, k), top=k)
+            hits = rrf(hits, self.hybrid(query, n), top=n)
+        if rerank:
+            hits = self.rerank(query, hits, k)
         return self.with_neighbors(hits, self.neighbors) if self.neighbors else hits
 
 
@@ -150,12 +164,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("query")
     parser.add_argument("--domain")
-    parser.add_argument("--strategy", choices=("agent",) + STRATEGIES, default="agent")
+    parser.add_argument("--strategy", choices=("agent", "agent_norerank") + STRATEGIES, default="agent")
     parser.add_argument("--k", type=int, default=config.TOP_K)
     args = parser.parse_args()
     r = Retriever(k=args.k)
-    hits = (r.search(args.query, args.domain) if args.strategy == "agent"
-            else getattr(r, args.strategy)(args.query, args.k, args.domain))
+    if args.strategy.startswith("agent"):
+        hits = r.search(args.query, args.domain, rerank=False if args.strategy == "agent_norerank" else None)
+    else:
+        hits = getattr(r, args.strategy)(args.query, args.k, args.domain)
     for i, c in enumerate(hits, start=1):
         print(f"[{i}] {c['file_name']} p.{c['page_no']} ({c['content_type']}) {c['chunk_id']}")
         print("    ", c["text"][:150].replace("\n", " "))

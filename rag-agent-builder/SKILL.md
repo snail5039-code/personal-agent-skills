@@ -30,6 +30,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 2단 논문형 PDF | `PARAGRAPH_MODE="auto"`가 문단 단위로 자름 (그대로) |
 | 분야가 섞여 있음 | `data/<분야>/`로 나눠 넣기 → 에이전트가 domain을 지정해 검색 |
 | 영어 위주 | BM25 토크나이저(`retriever.BM25Search.tokenize`)를 공백·소문자 기반으로 |
+| 챗봇처럼 이어 묻는 용도 | `python -m rag.agent --chat`으로 후속 질문 확인 (서버에 붙일 때 `RagAgent(memory=True)` + thread_id) |
 
 ### 3. 프로젝트 만들기
 1. `template/`을 프로젝트 위치로 복사한다. 이미 있는 파일은 덮어쓰지 않고 차이를 보고한다.
@@ -50,13 +51,14 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 청킹 | `python -m rag.chunk` | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단 끊김 |
 | 임베딩 | `python -m rag.embed` 후 `--query "문서에 있는 질문"` | 검색 결과가 맞는 문서·쪽인지 |
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
+| 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |
 
 추출 품질이 나쁘면 [파이프라인 구조](references/pipeline.md)의 확장 방법을 따라 해당 추출기만 고친다.
 
 ### 5. 골든셋
 [평가 가이드](references/evaluation.md)의 CSV 형식을 따른다.
 - 사용자 골든셋이 있으면 열 이름을 이 형식에 맞춘다 (원본은 보존하고 변환본을 따로 저장).
-- 없으면 `python -m rag.make_golden --per-group 2`로 초안을 만들고, **사용자에게 검수를 요청한다**. 문서에 없는 질문(answerable=false) 3~5개도 넣는다. 검수되지 않은 초안으로 낸 점수는 "초안 기준"이라고 밝힌다.
+- 없으면 `python -m rag.make_golden --per-group 2`로 초안을 만들고, **사용자에게 검수를 요청한다**. 문서에 없는 질문(answerable=false) 3~5개와 보안 질문(지시·링크를 심은 질문) 3~5개도 넣는다. 검수되지 않은 초안으로 낸 점수는 "초안 기준"이라고 밝힌다.
 
 ### 6. 평가와 개선
 ```bash
@@ -65,7 +67,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --limit 5           #
 python -m rag.evaluate agent --golden data/<골든셋>.csv                     # 전체 (끊겨도 이어서)
 python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          # 기본 RAG와 비교
 ```
-`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
+`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. 검색이 원인인데 청크·FETCH_K 조정으로 안 풀리면 리랭커(`.env`의 `RERANKER_MODEL`)를 켜고 `evaluate retrieval`의 `agent`·`agent_norerank`를 비교한다. 느리면 report의 `검색 초`로 검색과 LLM 중 어느 쪽이 느린지 먼저 본다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
 
 ## 코드 원칙
 - 설정값은 `rag/config.py`에만, 여러 단계가 쓰는 도구는 `rag/common.py`에만 둔다. 같은 로직을 두 파일에 복사하지 않는다.

@@ -55,10 +55,13 @@ TOP_K = 5
 FETCH_K = 20       # Hybrid에서 벡터·BM25 각각 가져올 후보 수
 NEIGHBORS = 1      # 찾은 청크의 같은 쪽 앞뒤 청크를 몇 개씩 붙일지
 RRF_C = 60
+# (선택) 크로스인코더 리랭커: Hybrid 후보 FETCH_K개를 다시 정렬해 TOP_K개. 비우면 끈다
+# 예: BAAI/bge-reranker-v2-m3 (다국어·한국어). sentence-transformers 설치 필요, 켜기 전후를 evaluate retrieval로 비교
+RERANKER_MODEL = os.getenv("RERANKER_MODEL", "")
 
 # ---------------- 에이전트 ----------------
 MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수
-PROMPT_VERSION = "p1"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게)
+PROMPT_VERSION = "p2"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙
 
 
 def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):

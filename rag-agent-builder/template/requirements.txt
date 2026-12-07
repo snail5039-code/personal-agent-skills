@@ -29,6 +29,8 @@ langchain-chroma==1.1.0
 chromadb==1.5.9
 rank-bm25==0.2.2
 kiwipiepy==0.24.0
+# (선택) 리랭커 - config.RERANKER_MODEL을 쓸 때만 (torch가 같이 설치되어 무겁다, 미검증 버전)
+# sentence-transformers==6.3.0
 
 # 평가
 openevals==0.2.0

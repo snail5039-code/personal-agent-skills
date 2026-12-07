@@ -76,6 +76,7 @@
 | 특정 PDF 표가 깨짐 | `config.MIN_TABLE_TEXT_RATIO`, 또는 `pdf.extract_tables`의 판정 |
 | 문단 단위로 자를 문서 지정 | `config.PARAGRAPH_FILES` / `PARAGRAPH_MODE` |
 | 모델 바꾸기 | `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
-| 리랭커 추가 | `Retriever.search`에서 hybrid 후보를 fetch_k개 받아 재정렬 후 k개 → `evaluate retrieval`의 `agent` 전략으로 비교 |
+| 리랭커 켜기 | `.env`의 `RERANKER_MODEL` + `sentence-transformers` 설치. hybrid 후보 fetch_k개를 크로스인코더로 재정렬해 k개 → `evaluate retrieval`이 `agent`(켬)·`agent_norerank`(끔)를 같이 낸다 |
+| 후속 질문(대화) | `RagAgent(memory=True)` + `ask(질문, thread_id=...)`. 서버에 붙이면 `InMemorySaver`를 DB checkpointer로 바꾼다 |
 | 툴 추가 (계산기·웹검색 등) | `RagAgent.__init__`의 tools에 추가. 툴이 여러 개로 늘면 그때 슈퍼바이저 구조 검토 |
 | 영어 문서 | `BM25Search.tokenize`를 공백·소문자 기반으로 |
