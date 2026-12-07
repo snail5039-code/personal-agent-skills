@@ -1,12 +1,29 @@
-"""6. RAG 에이전트 (LangChain create_agent) + 비교용 기본 RAG
+"""6. RAG 에이전트 (LangGraph StateGraph를 직접 구성) + 비교용 기본 RAG
 
-RagAgent
-- search(query, domain) 툴 -> Retriever.search (Hybrid + 분야 보완 + 앞뒤 청크)
-- 근거 판단: 질문의 부분마다 근거가 있는지 judgement에 먼저 쓰고 status를 정한다
-- 재검색: 부족하면 검색어를 바꿔 다시. 최초 포함 최대 MAX_SEARCHES회 (ToolCallLimitMiddleware로 강제)
+RagAgent - 그래프 (build_graph)
+
+    START -> agent --search 호출--------> search ---> agent       (재검색 루프)
+               +----검색 횟수 다 씀-----> finalize -> agent       (finalize 뒤 agent는 Answer만 낼 수 있다)
+               +----Answer 호출---------> respond --형식 오류--> agent
+                                                  +--답 확정---> END
+
+- agent   : LLM이 search(query, domain) 또는 Answer 툴을 고른다 (tool_choice="any": 항상 둘 중 하나)
+- search  : Retriever.search (Hybrid + 분야 보완 + 앞뒤 청크 [+ 리랭커]) 실행, 검색 기록을 state에 쌓는다
+- finalize: 최초 포함 MAX_SEARCHES회를 넘는 검색 호출을 막고, 지금까지 결과로 답하게 한다
+- respond : Answer 툴 인자를 검증해 최종 답으로 확정 (근거 판단 judgement -> status -> answer)
 - 보류: 끝까지 근거가 없으면 status="withheld"
 - 후속 질문: RagAgent(memory=True)면 thread_id별로 대화를 기억한다 (LangGraph checkpointer).
   "그럼 그건?"처럼 이어 묻는 질문은 생략된 대상을 채운 검색어로 검색한다
+
+분기 추가 방법 (분기는 route_* 함수 안에서 State의 데이터로만 정한다)
+  1) 노드 함수 작성: state -> 바꿀 값 dict
+  2) build_graph에 add_node, 들어오는 엣지
+  3) route_* 함수에 조건 한 줄 + add_conditional_edges의 목록에 노드 이름
+  분기에 쓸 수 있는 데이터: searches(이번 질문의 검색 기록: query·domain·blocked·chunk_ids·sec·top_score·chunks),
+  answer(확정된 답), messages(대화 전체)
+  예) 리랭커 1위 점수가 낮으면 LLM 판단 없이 보류: route_after_search에서
+      searches[-1]["top_score"] < X 이면 "withhold" 노드로
+
 BasicRag: 질문 그대로 한 번만 검색하고 바로 답한다 (검색기·모델·답변 형식·규칙은 같고 재검색만 없음)
 
 실행 결과(질문, 답, 근거, 검색어·청크 ID, 검색 횟수, 전체/검색 시간)는 output/runs/agent_runs.jsonl에 저장된다.
@@ -22,10 +39,12 @@ import argparse
 import time
 import uuid
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional, TypedDict
 
-from langchain_core.messages import AIMessage, ToolMessage
-from pydantic import BaseModel, Field
+from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+from pydantic import BaseModel, Field, ValidationError
 
 from rag import config
 from rag.common import append_jsonl, chat_model
@@ -61,6 +80,7 @@ def agent_prompt(domains):
 - 부족한 부분이 있으면 그 부분을 찾도록 검색어를 바꿔 다시 검색한다: 핵심어만 남기기,
   동의어·문서에 나올 법한 표현으로 바꾸기, domain을 지정했다면 풀기.
 - {config.MAX_SEARCHES}번 검색해도 근거가 없으면 지어내지 말고 status="withheld"로 답변을 보류한다.
+- 답(또는 보류)을 정했으면 Answer 툴로 낸다.
 
 {ANSWER_RULES}"""
 
@@ -102,9 +122,12 @@ def format_results(chunks):
 
 
 def search_record(query, domain, chunks, sec=None):
-    """검색 한 번의 기록. 앞뒤 청크를 붙였으면 LLM이 실제로 본 청크를 모두 남긴다"""
+    """검색 한 번의 기록. 앞뒤 청크를 붙였으면 LLM이 실제로 본 청크를 모두 남긴다.
+    chunks는 그래프 분기용으로만 state에 두고 실행 기록(jsonl)에는 남기지 않는다"""
     ids = [cid for c in chunks for cid in c.get("chunk_ids", [c["chunk_id"]])] if chunks is not None else []
-    return {"query": query, "domain": domain, "blocked": chunks is None, "chunk_ids": ids, "sec": sec}
+    return {"query": query, "domain": domain, "blocked": chunks is None, "chunk_ids": ids, "sec": sec,
+            "top_score": chunks[0].get("rerank_score") if chunks else None,  # 리랭커를 켰을 때만 값이 있다
+            "chunks": chunks or []}
 
 
 def timed_search(retriever, query, domain=None):
@@ -134,7 +157,8 @@ class BaseRunner:
             "answer": answer.answer if answer else "",
             "judgement": answer.judgement if answer else "",
             "citations": [c.model_dump() for c in answer.citations] if answer else [],
-            "n_searches": sum(not s["blocked"] for s in searches), "searches": searches,
+            "n_searches": sum(not s["blocked"] for s in searches),
+            "searches": [{k: v for k, v in s.items() if k != "chunks"} for s in searches],
             "retrieved_chunk_ids": sorted({cid for s in searches for cid in s["chunk_ids"]}),
             "elapsed_sec": round(time.time() - t0, 2),
             "search_sec": round(sum(s["sec"] or 0 for s in searches), 2),  # 나머지는 LLM 시간
@@ -154,46 +178,127 @@ class RagAgent(BaseRunner):
     def __init__(self, *args, memory=False, **kwargs):
         """memory=True: thread_id별 대화 기억 (프로세스 메모리, 종료하면 사라짐)"""
         super().__init__(*args, **kwargs)
-        from langchain.agents import create_agent
-        from langchain.agents.middleware import ToolCallLimitMiddleware
-        from langchain_core.tools import tool
-        retriever = self.retriever
-
-        @tool(response_format="content_and_artifact")
-        def search(query: str, domain: Optional[str] = None):
-            """문서에서 질문의 근거를 검색한다.
-
-            Args:
-                query: 검색어 (질문 그대로 또는 핵심어)
-                domain: 분야. 애매하면 비워 둔다
-            """
-            chunks, sec = timed_search(retriever, query, domain)
-            # 본문은 LLM에게, 청크 목록·시간은 artifact로 기록에
-            return format_results(chunks), {"chunks": chunks, "sec": sec}
-
-        self.memory, checkpointer = memory, None
+        checkpointer = None
         if memory:
             from langgraph.checkpoint.memory import InMemorySaver
-            from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-            # 대화 기록에 저장되는 구조화 답변 타입을 명시적으로 허용 (허용 안 하면 LangGraph가 복원을 막는다)
-            serde = JsonPlusSerializer(allowed_msgpack_modules=[(__name__, "Answer"), (__name__, "Citation")])
-            checkpointer = InMemorySaver(serde=serde)
-        self.agent = create_agent(
-            model=self.llm, tools=[search], system_prompt=agent_prompt(retriever.domains),
-            # run_limit은 질문 한 번마다 센다 -> 대화가 길어져도 질문당 최대 MAX_SEARCHES회
-            middleware=[ToolCallLimitMiddleware(tool_name="search", run_limit=config.MAX_SEARCHES)],
-            response_format=Answer, checkpointer=checkpointer,
-        )
+            checkpointer = InMemorySaver()
+        self.memory = memory
+        self.graph = build_graph(self.llm, self.retriever, checkpointer)
 
     def run(self, question, thread_id=None):
-        if not self.memory or thread_id is None:
-            thread_id, run_config, before = None, None, 0
-        else:
-            run_config = {"configurable": {"thread_id": thread_id}}
-            before = len(self.agent.get_state(run_config).values.get("messages", []))
-        state = self.agent.invoke({"messages": [{"role": "user", "content": question}]}, run_config)
-        # 대화 모드면 이전 질문의 검색까지 들어 있으므로 이번 질문의 메시지만 본다
-        return state.get("structured_response"), extract_searches(state["messages"][before:])
+        run_config = {"configurable": {"thread_id": thread_id or uuid.uuid4().hex[:12]}} if self.memory else None
+        # searches·answer는 질문마다 새로 시작한다 (messages만 대화로 이어진다)
+        state = self.graph.invoke({"messages": [HumanMessage(question)], "searches": [], "answer": None}, run_config)
+        answer = Answer.model_validate(state["answer"]) if state.get("answer") else None
+        return answer, state["searches"]
+
+
+# ---------------- 그래프 ----------------
+
+class AgentState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]  # 대화 (memory면 이전 질문까지 이어진다)
+    searches: list[dict]     # 이번 질문의 검색 기록 (search_record). 분기 판단용 데이터
+    answer: Optional[dict]   # 확정된 답 (Answer.model_dump). 있으면 끝
+
+
+def search(query: str, domain: Optional[str] = None):
+    """문서에서 질문의 근거를 검색한다.
+
+    Args:
+        query: 검색어 (질문 그대로 또는 핵심어)
+        domain: 분야. 애매하면 비워 둔다
+    """
+    # LLM에게 보여 줄 툴 정의(이름·설명·인자)로만 쓴다. 실행은 search 노드가 한다
+
+
+LIMIT_MSG = "검색 횟수를 다 썼다. 지금까지 결과로 답하거나 보류한다."
+
+
+def n_done(state):
+    """이번 질문에서 실제로 실행한 검색 수"""
+    return sum(not s["blocked"] for s in state["searches"])
+
+
+def last_calls(state):
+    return state["messages"][-1].tool_calls or []
+
+
+# ---- 분기: State 데이터만 보고 다음 노드를 정한다 ----
+
+def route_after_agent(state) -> Literal["respond", "search", "finalize"]:
+    if any(c["name"] == "Answer" for c in last_calls(state)):
+        return "respond"
+    if n_done(state) >= config.MAX_SEARCHES:
+        return "finalize"
+    return "search"
+
+
+def route_after_search(state) -> Literal["agent"]:
+    # 여기에 검색 결과(state["searches"][-1]의 chunks·top_score 등)로 갈 노드를 추가한다
+    return "agent"
+
+
+def route_after_respond(state) -> Literal["agent", "__end__"]:
+    return END if state["answer"] else "agent"  # Answer 형식 오류면 다시 내게 한다
+
+
+def build_graph(llm, retriever, checkpointer=None):
+    system = SystemMessage(agent_prompt(retriever.domains))
+    with_search = llm.bind_tools([search, Answer], tool_choice="any")
+    answer_only = llm.bind_tools([Answer], tool_choice="any")
+
+    # ---- 노드: state -> 바꿀 값 ----
+    def agent(state):
+        model = answer_only if n_done(state) >= config.MAX_SEARCHES else with_search
+        return {"messages": [model.invoke([system, *state["messages"]])]}
+
+    def run_search(state):
+        messages, searches = [], list(state["searches"])
+        for call in last_calls(state):
+            if call["name"] != "search":
+                messages.append(ToolMessage("처리하지 않은 호출", tool_call_id=call["id"]))
+                continue
+            query, domain = call["args"].get("query", ""), call["args"].get("domain")
+            if sum(not s["blocked"] for s in searches) >= config.MAX_SEARCHES:  # 한 번에 여러 검색을 부른 경우
+                searches.append(search_record(query, domain, None))
+                messages.append(ToolMessage(LIMIT_MSG, tool_call_id=call["id"]))
+                continue
+            chunks, sec = timed_search(retriever, query, domain)
+            searches.append(search_record(query, domain, chunks, sec))
+            messages.append(ToolMessage(format_results(chunks), tool_call_id=call["id"]))
+        return {"messages": messages, "searches": searches}
+
+    def finalize(state):
+        """횟수를 넘은 검색 호출은 실행하지 않고 막았다고 알린다 -> agent는 Answer만 낼 수 있다"""
+        calls = last_calls(state)
+        return {"messages": [ToolMessage(LIMIT_MSG, tool_call_id=c["id"])
+                             for c in calls],
+                "searches": state["searches"] + [search_record(c["args"].get("query", ""), c["args"].get("domain"), None)
+                                                 for c in calls if c["name"] == "search"]}
+
+    def respond(state):
+        answer, messages = None, []
+        for call in last_calls(state):
+            content = "처리하지 않은 호출"
+            if call["name"] == "Answer" and answer is None:
+                try:
+                    answer, content = Answer.model_validate(call["args"]).model_dump(), "답변 완료"
+                except ValidationError as e:
+                    content = f"Answer 형식 오류. 고쳐서 다시 낸다: {e}"
+            messages.append(ToolMessage(content, tool_call_id=call["id"]))
+        return {"messages": messages, "answer": answer}
+
+    g = StateGraph(AgentState)
+    g.add_node("agent", agent)
+    g.add_node("search", run_search)
+    g.add_node("finalize", finalize)
+    g.add_node("respond", respond)
+    g.add_edge(START, "agent")
+    g.add_conditional_edges("agent", route_after_agent, ["respond", "search", "finalize"])
+    g.add_conditional_edges("search", route_after_search, ["agent"])
+    g.add_edge("finalize", "agent")
+    g.add_conditional_edges("respond", route_after_respond, ["agent", END])
+    return g.compile(checkpointer=checkpointer)
 
 
 class BasicRag(BaseRunner):
@@ -204,16 +309,6 @@ class BasicRag(BaseRunner):
         answer = self.llm.with_structured_output(Answer).invoke(
             BASIC_RAG_PROMPT.format(question=question, context=format_results(chunks)))
         return answer, [search_record(question, None, chunks, sec)]
-
-
-def extract_searches(messages):
-    """메시지 기록에서 search 호출(검색어·domain)과 결과 청크를 순서대로 뽑는다.
-    호출 횟수 제한에 걸린 호출은 실행되지 않아 artifact가 없다 -> blocked"""
-    calls = [tc for m in messages if isinstance(m, AIMessage) for tc in m.tool_calls or [] if tc["name"] == "search"]
-    artifacts = {m.tool_call_id: getattr(m, "artifact", None) or {} for m in messages if isinstance(m, ToolMessage)}
-    return [search_record(tc["args"].get("query", ""), tc["args"].get("domain"),
-                          (a := artifacts.get(tc["id"], {})).get("chunks"), a.get("sec"))
-            for tc in calls]
 
 
 RUNNERS = {"agent": RagAgent, "rag": BasicRag}

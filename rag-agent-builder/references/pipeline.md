@@ -21,7 +21,7 @@
 │   ├─ chunk.py             4. 콘텐츠 종류별 청킹
 │   ├─ embed.py             5. Chroma 임베딩 (이어서 실행)
 │   ├─ retriever.py         검색기 (similarity·mmr·bm25·hybrid + 에이전트 검색)
-│   ├─ agent.py             6. RAG 에이전트 / 기본 RAG
+│   ├─ agent.py             6. RAG 에이전트(LangGraph 그래프: agent·search·finalize·respond) / 기본 RAG
 │   ├─ evaluate.py          7. 골든셋 평가 (retrieval / agent)
 │   └─ make_golden.py       (선택) 골든셋 초안
 ├─ output/
@@ -78,5 +78,6 @@
 | 모델 바꾸기 | `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
 | 리랭커 켜기 | `.env`의 `RERANKER_MODEL` + `sentence-transformers` 설치. hybrid 후보 fetch_k개를 크로스인코더로 재정렬해 k개 → `evaluate retrieval`이 `agent`(켬)·`agent_norerank`(끔)를 같이 낸다 |
 | 후속 질문(대화) | `RagAgent(memory=True)` + `ask(질문, thread_id=...)`. 서버에 붙이면 `InMemorySaver`를 DB checkpointer로 바꾼다 |
-| 툴 추가 (계산기·웹검색 등) | `RagAgent.__init__`의 tools에 추가. 툴이 여러 개로 늘면 그때 슈퍼바이저 구조 검토 |
+| 분기 추가 (예: 리랭커 점수 낮으면 바로 보류, 질문 재작성, 검색 결과 채점) | `agent.py` 그래프: 노드 함수 → `build_graph`에 `add_node` → `route_*`에 조건 한 줄. 조건은 State 데이터(`searches`의 chunks·top_score·sec, `answer`, `messages`)로만 판단 |
+| 툴 추가 (계산기·웹검색 등) | 툴 정의 함수(docstring에 Args)를 만들어 `build_graph`의 `bind_tools`에 넣고, 실행 노드 + `route_after_agent` 조건 추가. 툴이 여러 개로 늘면 앞단 분류 노드 검토 |
 | 영어 문서 | `BM25Search.tokenize`를 공백·소문자 기반으로 |

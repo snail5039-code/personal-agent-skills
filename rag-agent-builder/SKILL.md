@@ -71,6 +71,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          #
 
 ## 코드 원칙
 - 설정값은 `rag/config.py`에만, 여러 단계가 쓰는 도구는 `rag/common.py`에만 둔다. 같은 로직을 두 파일에 복사하지 않는다.
+- 에이전트 흐름을 바꿀 때는 `rag/agent.py` 그래프에 노드를 더하고, 분기 조건은 `route_*` 함수에 State 데이터로만 쓴다 (노드 안에서 다음 노드를 정하지 않는다).
 - 새 문서 형식은 `rag/extract/formats.py`에 함수 하나를 추가하고 `EXTRACTORS`에 등록한다. 결과는 반드시 같은 페이지 dict 형식이어야 한다 (청킹 이후 단계는 형식을 모른다).
 - 단계마다 결과를 파일로 남기고(JSONL·미리보기 md·report.md), 다시 실행하면 이어서 하도록 유지한다.
 - 프롬프트를 바꾸면 `config.PROMPT_VERSION`을 올린다 (평가 결과 폴더가 섞이지 않게).

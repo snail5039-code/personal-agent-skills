@@ -139,12 +139,14 @@ class Retriever:
                 text = self.by_id[ids[0]]["text"]
                 for cid in ids[1:]:
                     text = join_overlap(text, self.by_id[cid]["text"])
-                blocks.append((rank, {**self.by_id[f"{prefix}/c{top:02d}"], "text": text, "chunk_ids": ids}))
+                # hits[rank]가 덩어리의 대표 청크 (리랭커 점수 등 검색 때 붙은 값도 유지)
+                blocks.append((rank, {**hits[rank], "text": text, "chunk_ids": ids}))
         return [b for _, b in sorted(blocks, key=lambda x: x[0])]
 
     def rerank(self, query, hits, k):
         scores = self.reranker.predict([(query, h["text"]) for h in hits])
-        return [h for _, h in sorted(zip(scores, hits), key=lambda x: -x[0])][:k]
+        ranked = sorted(zip(scores, hits), key=lambda x: -x[0])[:k]
+        return [{**h, "rerank_score": float(s)} for s, h in ranked]  # 점수는 그래프 분기(top_score)에 쓴다
 
     def search(self, query, domain=None, k=None, rerank=None):
         """rerank: None이면 리랭커가 설정돼 있을 때 쓴다 (평가에서 켜고 끈 결과를 비교할 때 False/True)"""

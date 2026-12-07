@@ -17,6 +17,7 @@ numpy==2.5.3
 
 # LLM·에이전트 (Gemini 외 모델: langchain-openai / langchain-anthropic 추가)
 langchain==1.4.3
+langgraph==1.2.25      # 에이전트 그래프 (rag.agent build_graph)
 langchain-core==1.6.6
 langchain-text-splitters==1.1.2
 langchain-google-genai==4.4.0

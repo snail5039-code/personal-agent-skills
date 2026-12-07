@@ -61,7 +61,7 @@ RERANKER_MODEL = os.getenv("RERANKER_MODEL", "")
 
 # ---------------- 에이전트 ----------------
 MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수
-PROMPT_VERSION = "p2"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙
+PROMPT_VERSION = "p3"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙, p3: 직접 그래프 + Answer 툴
 
 
 def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):

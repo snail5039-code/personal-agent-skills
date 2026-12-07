@@ -45,7 +45,9 @@
 ## 에이전트
 
 - 단일 에이전트 + search 툴 하나. 기능이 검색뿐이라 슈퍼바이저는 두지 않았다
-- 검색 최초 포함 최대 3회 (`ToolCallLimitMiddleware`로 강제), 근거 없으면 보류
+- 검색 최초 포함 최대 3회, 근거 없으면 보류
+- practice 실험은 `create_agent`(+ `ToolCallLimitMiddleware`)로 했다. 템플릿은 분기를 쉽게 더하려고 같은 동작을 LangGraph StateGraph로 직접 구성했다
+  (agent → search 루프, 횟수 초과는 finalize 노드, 답은 Answer 툴 → respond 노드). 수치는 이 구조로 다시 평가해 확인할 것
 - 구조화 출력에서 `judgement`(근거 판단)를 `status`보다 먼저 쓰게 한다
 - 프롬프트 p2 규칙(질문 부분마다 근거 확인, 표 수치로 계산 가능하면 답함, 연도·대상·단위 일치)으로 표 정답률 0.667/0.758 → 0.818/0.818, 답변 불가 보류 100% 유지
 - 모델: gemini-3.5-flash-lite가 3.6-flash·2.5-flash 등보다 빠르고(질문당 약 4초) 재검색·보류도 제대로 함. 채점 모델은 실험끼리 고정
