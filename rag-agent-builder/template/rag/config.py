@@ -48,6 +48,7 @@ CHUNK_SIZE, CHUNK_OVERLAP = 500, 60   # 300/50·500/60·800/100 비교에서 에
 # 일반 문서 본문을 자르는 방식 (chunk.TEXT_SPLITTERS). 표·그림·OCR·문단 문서는 방식과 상관없이 기존 규칙
 #   recursive: 길이 기준 (기본, practice 실험값) / sentence: Kiwi 문장 단위로 size까지 채움
 #   semantic : 이웃 문장 임베딩이 멀어지는 곳에서 끊음 (문장 수만큼 임베딩 API 비용)
+#   paragraph: 문단 단위로 size까지 채움 / heading: 제목 줄(1. / 가. / 제3조 / # ...)로 절을 나누고 조각마다 제목 반복
 CHUNK_METHOD = "recursive"
 SEMANTIC_PERCENTILE = 90              # semantic: 이웃 문장 거리가 이 백분위보다 크면 끊는다 (낮출수록 잘게)
 PARAGRAPH_MODE = "auto"               # auto: 2단·글자 많은 PDF(논문)는 문단 단위 / none: 모두 길이 기준 / all: 모두 문단

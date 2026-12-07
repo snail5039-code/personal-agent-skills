@@ -13,7 +13,7 @@ description: 사용자가 준 문서(PDF·DOCX·PPTX·XLSX·CSV·HWP/HWPX·HTML�
 다음이 없으면 짧게 묻는다. 기본값이 있으면 기본값으로 진행하고 알린다.
 - 문서 위치 (필수)와 프로젝트를 만들 위치 (기본: 문서 폴더 옆 `rag-agent/`)
 - 골든셋 유무 (없으면 초안을 만들어 검수받는다)
-- 모델: 기본 Google Gemini (`GOOGLE_API_KEY`). OpenAI·Claude 등을 원하면 `.env`의 `LLM_PROVIDER`·`EMBEDDING_PROVIDER`로 바꾼다
+- 모델: 기본 Google Gemini (`GOOGLE_API_KEY`). OpenAI·Claude·로컬(Ollama·Hugging Face) 등은 `.env`로 바꾼다 → [모델 고르기](references/models.md). 문서를 외부 API로 보내면 안 되는지 확인한다
 
 ### 2. 문서 분석 → 계획
 ```bash
@@ -29,6 +29,8 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | HWP·DOC·PPT 등 | LibreOffice로 PDF 변환 (없으면 설치 안내 또는 PDF로 저장 요청. HWPX는 본문 글자만이라도 읽힘) |
 | 2단 논문형 PDF | `PARAGRAPH_MODE="auto"`가 문단 단위로 자름 (그대로) |
 | 분야가 섞여 있음 | `data/<분야>/`로 나눠 넣기 → 에이전트가 domain을 지정해 검색 |
+| 번호 제목·법령 조문(제N조)으로 구성 | `CHUNK_METHOD="heading"` 후보 (기본 recursive와 `evaluate`로 비교) |
+| 문단이 뚜렷한 보고서·안내문 | `CHUNK_METHOD="paragraph"`·`"sentence"` 후보 |
 | 영어 위주 | BM25 토크나이저(`retriever.BM25Search.tokenize`)를 공백·소문자 기반으로 |
 | 챗봇처럼 이어 묻는 용도 | `python -m rag.agent --chat`으로 후속 질문 확인 (서버에 붙일 때 `RagAgent(memory=True)` + thread_id) |
 
@@ -48,7 +50,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 추출 | `python -m rag.extract` | `output/extracted/INDEX.md`: 오류 0, 스캔형 수가 예상과 맞는지. 미리보기 2~3개를 열어 표·읽기 순서·머리말 제거 확인 |
 | OCR (선택) | `python -m rag.ocr` | 미리보기에서 OCR 글자 품질, "Vision 대기" 수 |
 | 그림 (선택) | `python -m rag.figures --limit 5` → 확인 후 `python -m rag.figures` | 차트 값·도식 관계가 원본 PNG와 맞는지 |
-| 청킹 | `python -m rag.chunk` (비교: `--method sentence`·`semantic`, `--size`·`--overlap`) | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단·문장 끊김 |
+| 청킹 | `python -m rag.chunk` (비교: `--method sentence`·`paragraph`·`heading`·`semantic`, `--size`·`--overlap`) | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단·문장 끊김 |
 | 임베딩 | `python -m rag.embed` 후 `--query "문서에 있는 질문"` | 검색 결과가 맞는 문서·쪽인지 |
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
 | 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |

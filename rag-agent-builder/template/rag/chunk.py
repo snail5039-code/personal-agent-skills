@@ -3,6 +3,7 @@
 콘텐츠 종류별 규칙
 - text      : 일반 문서는 본문 분할 방식(--method, 기본 config.CHUNK_METHOD)으로
                 recursive(길이 기준) / sentence(Kiwi 문장 단위로 size까지) / semantic(문장 임베딩 거리로 끊음)
+                paragraph(문단 단위로 size까지) / heading(제목 줄로 절을 나누고 조각마다 제목 반복)
               문단 문서(2단 논문 등)는 방식과 상관없이 문단 단위 (긴 문단은 소제목을 반복하며 자름) -> is_paragraph_doc()
 - markdown  : md·txt 원문. 표는 행 단위, 나머지는 본문 분할 방식 (content_type은 text로 저장)
 - table     : 행 단위로 자르고 조각마다 헤더·각주 반복
@@ -62,15 +63,15 @@ def sentences(text):
     return [t for s in _kiwi.split_into_sents(text) if (t := text[s.start:s.end].strip())]
 
 
-def pack(sents, size, overlap):
-    """문장을 순서대로 size까지 채운다. 다음 조각은 앞 조각 끝 문장들(합쳐 overlap자 이내)로 시작한다.
-    size보다 긴 문장 하나는 길이 기준으로 자른다"""
+def pack(sents, size, overlap, sep=" ", split_long=None):
+    """단위(문장·문단)를 순서대로 size까지 채운다. 다음 조각은 앞 조각 끝 단위들(합쳐 overlap자 이내)로 시작한다.
+    size보다 긴 단위 하나는 split_long(기본: 길이 기준)으로 자른다"""
     parts, cur = [], []
-    joined = lambda xs: " ".join(xs)
+    joined = lambda xs: sep.join(xs)
     for s in sents:
         if len(s) > size:
             parts += [joined(cur)] if cur else []
-            parts += split_recursive(s, size, overlap)
+            parts += (split_long or split_recursive)(s, size, overlap)
             cur = []
             continue
         if cur and len(joined(cur + [s])) > size:
@@ -115,7 +116,49 @@ def split_semantic(text, size, overlap):
     return [p for g in groups + [cur] for p in pack(g, size, overlap)]
 
 
-TEXT_SPLITTERS = {"recursive": split_recursive, "sentence": split_sentence, "semantic": split_semantic}
+def split_paragraph(text, size, overlap):
+    """문단 단위로 size까지 채운다. 블록(빈 줄로 구분) 안의 PDF 줄은 줄 길이로 문단 끝을 찾는다(split_paragraphs).
+    size보다 긴 문단은 문장 단위로 자른다"""
+    paras = [p for block in text.split("\n\n") for p in split_paragraphs(block)]
+    return pack(paras, size, overlap, sep="\n", split_long=split_sentence)
+
+
+SECTION_HEADING = re.compile(r"^(#{1,6}\s|제\s?\d+\s?(장|절|관|조)|\d{1,2}(\.\d{1,2})+\.?\s)")
+
+
+def is_heading(line):
+    """제목 줄: 번호(1. / (1) / Ⅰ. / 가. / 1.1), 마크다운 #, 법령 제N장·조"""
+    line = line.strip()
+    return 0 < len(line) <= 80 and bool(SECTION_HEADING.match(line) or HEADING.match(line))
+
+
+def split_heading(text, size, overlap):
+    """제목 줄에서 절을 나누고, 절이 size보다 길면 문장 단위로 채우며 조각마다 제목을 반복한다.
+    제목이 없으면 문장 단위(sentence)와 같다"""
+    # shortcut: 청크가 쪽을 넘지 않아서 다음 쪽으로 이어지는 절에는 제목이 붙지 않는다. 필요하면 문서 단위로 마지막 제목을 넘긴다
+    sections, cur = [], []
+    for line in (l.strip() for l in text.split("\n") if l.strip()):
+        if is_heading(line) and any(not is_heading(x) for x in cur):  # 제목이 연달아 있으면 한 절의 제목으로
+            sections.append(cur)
+            cur = []
+        cur.append(line)
+    out = []
+    for sec in sections + ([cur] if cur else []):
+        n = next((i for i, x in enumerate(sec) if not is_heading(x)), len(sec))
+        title, body = "\n".join(sec[:n]), "\n".join(sec[n:])
+        whole = f"{title}\n{body}".strip()
+        if len(whole) <= size or not body:
+            out.append(whole)
+            continue
+        room = max(size - len(title) - 1, size // 2)  # 제목이 아주 길어도 본문 자리를 절반은 남긴다
+        out += [f"{title}\n{p}" if title else p for p in pack(sentences(body), room, overlap)]
+    # 짧은 절(목록 항목 등)은 이웃 절과 size까지 합친다 -> MIN_CHUNK보다 짧아 버려지는 절이 없게
+    return pack(out, size, 0, sep="\n")
+
+
+TEXT_SPLITTERS = {"recursive": split_recursive, "sentence": split_sentence, "semantic": split_semantic,
+                  "paragraph": split_paragraph, "heading": split_heading}
+BLOCK_AWARE = {"paragraph", "heading"}  # 본문 블록 사이를 빈 줄로 이어 받는 방식 (블록 경계 = 문단 경계)
 
 
 # ---------------- 문단 (PARAGRAPH_FILES) ----------------
@@ -253,7 +296,7 @@ def chunk_page(r, by_paragraph, size, overlap, drop_lines, method="recursive"):
     def flush_text():
         if not text_buf:
             return
-        text = "\n".join(text_buf)
+        text = ("\n\n" if method in BLOCK_AWARE else "\n").join(text_buf)
         text_buf.clear()
         if not by_paragraph:
             out.extend((p, "text", {"method": f"{method}_{size}_{overlap}"}) for p in split(text, size, overlap))

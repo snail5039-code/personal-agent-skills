@@ -18,7 +18,7 @@
 │   │   └─ formats.py       DOCX·PPTX·XLSX/CSV·HTML·MD/TXT·이미지·LibreOffice 변환
 │   ├─ ocr.py               2. (선택) 이미지 영역 OCR + 이미지 속 표 복원
 │   ├─ figures.py           3. (선택) 차트·도식 찾기 -> Vision 모델로 마크다운 -> 반영
-│   ├─ chunk.py             4. 콘텐츠 종류별 청킹 (본문 분할 방식: recursive·sentence·semantic)
+│   ├─ chunk.py             4. 콘텐츠 종류별 청킹 (본문 분할 방식: recursive·sentence·paragraph·heading·semantic)
 │   ├─ embed.py             5. Chroma 임베딩 (이어서 실행)
 │   ├─ retriever.py         검색기 (similarity·mmr·bm25·hybrid + 에이전트 검색)
 │   ├─ agent.py             6. RAG 에이전트(LangGraph 그래프: agent·search·finalize·respond) / 기본 RAG
@@ -75,7 +75,7 @@
 | PDF 머리말·꼬리말이 남음/본문이 잘림 | `config.MARGIN` (미리보기로 확인) |
 | 특정 PDF 표가 깨짐 | `config.MIN_TABLE_TEXT_RATIO`, 또는 `pdf.extract_tables`의 판정 |
 | 문단 단위로 자를 문서 지정 | `config.PARAGRAPH_FILES` / `PARAGRAPH_MODE` |
-| 모델 바꾸기 | `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
+| 모델 바꾸기 | [모델 고르기](models.md). `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
 | 리랭커 켜기 | `.env`의 `RERANKER_MODEL` + `sentence-transformers` 설치. hybrid 후보 fetch_k개를 크로스인코더로 재정렬해 k개 → `evaluate retrieval`이 `agent`(켬)·`agent_norerank`(끔)를 같이 낸다 |
 | 후속 질문(대화) | `RagAgent(memory=True)` + `ask(질문, thread_id=...)`. 서버에 붙이면 `InMemorySaver`를 DB checkpointer로 바꾼다 |
 | 청킹 방식 바꾸기·추가 | `python -m rag.chunk --method sentence` → `rag.embed --config sentence_500_60` → `evaluate --config sentence_500_60`로 비교. 기본으로 쓰려면 `config.CHUNK_METHOD`. 새 방식은 `chunk.TEXT_SPLITTERS`에 함수 등록 (표·그림·OCR·문단 문서 규칙은 방식과 상관없이 유지) |
