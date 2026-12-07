@@ -74,7 +74,8 @@ def is_real_table(rows):
 
 # ---------------- 모델 ----------------
 
-API_KEYS = {"google_genai": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+API_KEYS = {"google_genai": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+            "upstage": "UPSTAGE_API_KEY"}
 
 
 def check_key(provider):
@@ -114,3 +115,22 @@ def norm_name(name):
     """파일명 비교용: 유니코드 정규화, 확장자 제거, 공백 정리 (골든셋 파일명과 청크 파일명 맞추기)"""
     name = unicodedata.normalize("NFC", name or "").strip()
     return re.sub(r"\s+", " ", re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name))
+
+
+CHUNK_META_KEYS = {"file_name", "domain", "page_no", "unit", "page_type", "content_type", "doc_type", "method",
+                   "chunk_id", "table_id", "figure_kind", "image_path", "source"}
+
+
+def load_doc_meta():
+    """data/doc_meta.csv -> {정규화한 파일명: {열: 값}}. file_name 열 + 아무 열(연도·종류·부서 등)
+    값은 문자열 그대로 청크 메타데이터에 붙어 검색 필터가 된다 (빈 칸은 붙이지 않는다)"""
+    import csv
+    if not config.DOC_META.exists():
+        return {}
+    with open(config.DOC_META, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    clash = set(rows[0]) & CHUNK_META_KEYS - {"file_name"} if rows else set()
+    if clash or (rows and "file_name" not in rows[0]):
+        raise SystemExit(f"{config.DOC_META.name}: file_name 열이 필요하고 {sorted(CHUNK_META_KEYS)} 이름은 쓸 수 없습니다 ({sorted(clash)})")
+    return {norm_name(r["file_name"]): {k.strip(): v.strip() for k, v in r.items() if k != "file_name" and v and v.strip()}
+            for r in rows}

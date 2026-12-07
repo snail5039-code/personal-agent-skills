@@ -8,6 +8,7 @@
 ├─ requirements.txt
 ├─ data/
 │   ├─ <분야>/...           문서 (분야 폴더 이름 = domain)
+│   ├─ doc_meta.csv         (선택) file_name + 속성 열 -> 청크 메타데이터·검색 filters
 │   └─ <골든셋>.csv         data/ 바로 아래 csv는 문서로 읽지 않는다
 ├─ rag/
 │   ├─ config.py            경로·모델·추출/청킹/검색/에이전트 설정 (설정은 여기만)
@@ -24,7 +25,9 @@
 │   ├─ retriever.py         검색기 (similarity·mmr·bm25·hybrid + 에이전트 검색)
 │   ├─ agent.py             6. RAG 에이전트(LangGraph 그래프: agent·search·finalize·respond) / 기본 RAG
 │   ├─ evaluate.py          7. 골든셋 평가 (retrieval / agent)
+│   ├─ serve.py             8. (선택) FastAPI 서비스 /ask·/ask/stream
 │   └─ make_golden.py       (선택) 골든셋 초안
+├─ tests/                   pytest (가짜 LLM·검색기, 네트워크 없음): 그래프·청킹·추출·검색기·서비스
 ├─ output/
 │   ├─ extracted/           jsonl/, preview/, INDEX.md, images/, figures/  (다른 PDF 방식은 extracted_<방식>/)
 │   ├─ chunks/<설정>/       chunks.jsonl, STATS.md, preview/  (설정 = base_500_60, sentence_500_60 ...)
@@ -72,6 +75,10 @@
 
 | 하고 싶은 것 | 고칠 곳 |
 |---|---|
+| 문서가 바뀌거나 지워짐 | 그대로 `rag.extract` → `rag.chunk` → `rag.embed`. 추출이 원본 지문(`source_sig`)으로 바뀐 문서만 다시 하고 지운 문서 결과(+그림 변환 결과)를 지운다. 임베딩은 없어진 청크를 지운다 |
+| 문서 속성으로 좁혀 검색 | `data/doc_meta.csv` (file_name + 열). 청킹 때 청크 메타데이터에 붙고 `Retriever.search(filters=)`·에이전트 `filters` 인자로 쓴다. 좁힌 결과에 전체 결과를 섞는다 |
+| 질문 재작성 | `config.QUERY_REWRITE = True` → `rewrite` 노드가 `state["query"]`를 만들어 agent에 알려 준다 |
+| 서비스로 띄우기 | `rag/serve.py` (`create_app`). 대화 기억은 `CHAT_DB`(SQLite) 또는 메모리. 테스트는 `create_app(가짜 runner)` |
 | 새 문서 형식 | `extract/formats.py`에 `xxx_pages(path) -> [page dict]` 추가, `EXTRACTORS`에 확장자 등록. 쪽 개념이 없으면 `sections()`로 나눈다 |
 | PDF 머리말·꼬리말이 남음/본문이 잘림 | `config.MARGIN` (미리보기로 확인) |
 | 특정 PDF 표가 깨짐 | 다른 추출 방식 비교(`PDF_EXTRACTOR=docling`·`pymupdf`), 또는 `config.MIN_TABLE_TEXT_RATIO`·`pdf.extract_tables`의 판정 |

@@ -10,6 +10,7 @@ pillow==12.3.0          # 이미지 파일
 # (선택) 다른 PDF 추출 방식 - config.PDF_EXTRACTOR를 바꿀 때만 (2026-12 Python 3.12에서 샘플 PDF로 확인)
 # pymupdf4llm==2.2       # PDF_EXTRACTOR=pymupdf (PyMuPDF는 AGPL 라이선스)
 # docling==2.156.0       # PDF_EXTRACTOR=docling (torch 포함 무거움, 첫 실행 때 모델 다운로드)
+# langchain-upstage==0.7.7  # PDF_EXTRACTOR=upstage (UPSTAGE_API_KEY, 문서를 외부 API로 보낸다)
 
 # (선택) 이미지 OCR·그림 찾기 - rag.ocr, rag.figures를 쓸 때만
 rapidocr==3.10.0
@@ -39,3 +40,11 @@ kiwipiepy==0.24.0
 # 평가
 openevals==0.2.0
 langsmith==0.14.1
+
+# 테스트 (pytest - API 키·네트워크 없이 돈다)
+pytest==9.2.0
+
+# (선택) 서비스 API - rag.serve를 쓸 때만
+# fastapi==0.165.2
+# uvicorn==0.55.0
+# langgraph-checkpoint-sqlite==3.1.3   # CHAT_DB(대화 기억을 SQLite 파일에)

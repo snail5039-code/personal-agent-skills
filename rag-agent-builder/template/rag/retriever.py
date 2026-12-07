@@ -9,6 +9,7 @@
 에이전트 검색 search() (practice 실패 분석으로 정한 기본값)
 - Hybrid로 k개 (표 질문도 Hybrid: MMR은 같은 표의 행 청크를 하나만 가져와 표 정답률이 낮았다)
 - domain을 주면 그 분야 결과에 전체 결과를 RRF로 섞는다 (분야를 잘못 고르면 정답률이 0.3까지 떨어졌다)
+- filters({열: 값}, data/doc_meta.csv의 열)도 domain처럼 좁힌 결과에 전체 결과를 섞는다
 - 찾은 청크마다 같은 쪽의 앞뒤 청크를 붙인다 (쪽은 찾았는데 답이 적힌 옆 청크가 빠지는 문제)
 - (선택) config.RERANKER_MODEL이 있으면 위 후보를 fetch_k개 받아 크로스인코더로 다시 정렬해 k개
 
@@ -25,7 +26,7 @@ from collections import defaultdict
 from rank_bm25 import BM25Okapi
 
 from rag import config
-from rag.common import read_jsonl
+from rag.common import CHUNK_META_KEYS, read_jsonl
 from rag.embed import get_store
 
 STRATEGIES = ("similarity", "mmr", "bm25", "hybrid")
@@ -53,10 +54,22 @@ class BM25Search:
     def tokenize(self, text):
         return [t.form.lower() for t in self.kiwi.tokenize(text) if t.tag.startswith(self.KEEP)]
 
-    def search(self, query, k, domain=None):
+    def search(self, query, k, where=None):
         scores = self.bm25.get_scores(self.tokenize(query))
         order = sorted(range(len(scores)), key=lambda i: -scores[i])
-        return [self.chunks[i] for i in order if not domain or self.chunks[i]["domain"] == domain][:k]
+        where = where or {}
+        return [self.chunks[i] for i in order if all(self.chunks[i].get(f) == v for f, v in where.items())][:k]
+
+
+def conditions(domain=None, filters=None):
+    """domain + filters -> {열: 값} (검색 범위 조건)"""
+    return {**({"domain": domain} if domain else {}), **(filters or {})}
+
+
+def chroma_where(where):
+    """{열: 값} -> Chroma filter (조건이 둘 이상이면 $and)"""
+    conds = [{f: v} for f, v in where.items()]
+    return None if not conds else conds[0] if len(conds) == 1 else {"$and": conds}
 
 
 def rrf(*ranked_lists, top):
@@ -82,14 +95,19 @@ class Retriever:
                  neighbors=config.NEIGHBORS, domain_fallback=True):
         self.name, self.k, self.fetch_k = name, k, fetch_k
         self.neighbors, self.domain_fallback = neighbors, domain_fallback
-        # 검색 결과로 넘기는 평평한 청크 dict
-        self.rows = [{"chunk_id": c["chunk_id"], "text": c["text"],
-                      **{k: c["metadata"][k] for k in ("file_name", "domain", "page_no", "content_type")}}
-                     for c in read_jsonl(config.CHUNK_DIR / name / "chunks.jsonl")]
-        if not self.rows:
+        # 검색 결과로 넘기는 평평한 청크 dict (+ doc_meta.csv 열)
+        chunks = read_jsonl(config.CHUNK_DIR / name / "chunks.jsonl")
+        if not chunks:
             raise SystemExit(f"{name}/chunks.jsonl이 없습니다.")
+        self.filter_fields = sorted({k for c in chunks for k in c["metadata"]} - CHUNK_META_KEYS)
+        self.rows = [{"chunk_id": c["chunk_id"], "text": c["text"],
+                      **{k: c["metadata"][k] for k in ("file_name", "domain", "page_no", "content_type")},
+                      **{k: c["metadata"][k] for k in self.filter_fields if k in c["metadata"]}}
+                     for c in chunks]
         self.by_id = {r["chunk_id"]: r for r in self.rows}
         self.domains = sorted({r["domain"] for r in self.rows})
+        # 필터 열마다 값 목록 (에이전트 프롬프트에 보여 준다)
+        self.filter_values = {f: sorted({r[f] for r in self.rows if f in r}) for f in self.filter_fields}
         self.store = get_store(name)
         self.bm25_index = BM25Search(self.rows, config.VECTORDB_DIR / f"bm25_{name}.pkl")
         self.reranker = None
@@ -101,18 +119,19 @@ class Retriever:
     def _rows(self, docs):
         return [self.by_id[d.metadata["chunk_id"]] for d in docs]
 
-    def similarity(self, query, k, domain=None):
-        return self._rows(self.store.similarity_search(query, k=k, filter={"domain": domain} if domain else None))
+    def similarity(self, query, k, domain=None, filters=None):
+        return self._rows(self.store.similarity_search(query, k=k, filter=chroma_where(conditions(domain, filters))))
 
-    def mmr(self, query, k, domain=None):
+    def mmr(self, query, k, domain=None, filters=None):
         return self._rows(self.store.max_marginal_relevance_search(
-            query, k=k, fetch_k=self.fetch_k, filter={"domain": domain} if domain else None))
+            query, k=k, fetch_k=self.fetch_k, filter=chroma_where(conditions(domain, filters))))
 
-    def bm25(self, query, k, domain=None):
-        return self.bm25_index.search(query, k, domain)
+    def bm25(self, query, k, domain=None, filters=None):
+        return self.bm25_index.search(query, k, conditions(domain, filters))
 
-    def hybrid(self, query, k, domain=None):
-        return rrf(self.similarity(query, self.fetch_k, domain), self.bm25(query, self.fetch_k, domain), top=k)
+    def hybrid(self, query, k, domain=None, filters=None):
+        return rrf(self.similarity(query, self.fetch_k, domain, filters),
+                   self.bm25(query, self.fetch_k, domain, filters), top=k)
 
     # ---- 에이전트 검색 ----
     def with_neighbors(self, hits, n):
@@ -148,14 +167,16 @@ class Retriever:
         ranked = sorted(zip(scores, hits), key=lambda x: -x[0])[:k]
         return [{**h, "rerank_score": float(s)} for s, h in ranked]  # 점수는 그래프 분기(top_score)에 쓴다
 
-    def search(self, query, domain=None, k=None, rerank=None):
-        """rerank: None이면 리랭커가 설정돼 있을 때 쓴다 (평가에서 켜고 끈 결과를 비교할 때 False/True)"""
+    def search(self, query, domain=None, k=None, rerank=None, filters=None):
+        """rerank: None이면 리랭커가 설정돼 있을 때 쓴다 (평가에서 켜고 끈 결과를 비교할 때 False/True)
+        filters: {열: 값} (doc_meta.csv 열만, 모르는 열·값은 무시)"""
         k = k or self.k
         rerank = bool(self.reranker) if rerank is None else rerank
         n = self.fetch_k if rerank else k  # 리랭커는 후보를 넉넉히 받아 다시 고른다
         domain = domain if domain in self.domains else None
-        hits = self.hybrid(query, n, domain)
-        if domain and self.domain_fallback:
+        filters = {f: str(v) for f, v in (filters or {}).items() if str(v) in self.filter_values.get(f, [])}
+        hits = self.hybrid(query, n, domain, filters)
+        if (domain or filters) and self.domain_fallback:  # 범위를 잘못 좁혀도 전체 결과가 섞여 있게
             hits = rrf(hits, self.hybrid(query, n), top=n)
         if rerank:
             hits = self.rerank(query, hits, k)

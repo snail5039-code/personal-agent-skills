@@ -52,6 +52,7 @@
 
 - 단일 에이전트 + search 툴 하나. 기능이 검색뿐이라 슈퍼바이저는 두지 않았다
 - 검색 최초 포함 최대 3회, 근거 없으면 보류
+- 템플릿에만 있고 practice 실험값이 없는 것 (기본 꺼짐): 질문 재작성 노드(`QUERY_REWRITE`), 문서 조건 검색(`doc_meta.csv`), 리랭커. 켜기 전후를 같은 골든셋으로 비교한다
 - practice 실험은 `create_agent`(+ `ToolCallLimitMiddleware`)로 했다. 템플릿은 분기를 쉽게 더하려고 같은 동작을 LangGraph StateGraph로 직접 구성했다
   (agent → search 루프, 횟수 초과는 finalize 노드, 답은 Answer 툴 → respond 노드). 수치는 이 구조로 다시 평가해 확인할 것
 - 구조화 출력에서 `judgement`(근거 판단)를 `status`보다 먼저 쓰게 한다

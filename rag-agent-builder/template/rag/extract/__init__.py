@@ -7,6 +7,8 @@ PDF 추출 방식은 config.PDF_EXTRACTOR(.env): plumber(기본) / pymupdf / doc
 - 분야(domain) = data/<분야>/ 폴더 이름 (바로 아래 파일은 "all")
 - render_path: 이미지 OCR·그림 찾기 때 렌더링할 원본 (PDF·변환된 PDF·이미지 파일). 없으면 그 단계 대상이 아니다
 - 페이지마다 바로 저장 -> 끊겨도 다시 실행하면 이어서 / 한 페이지 실패는 page_type="error"로 남기고 계속
+- 원본 내용이 바뀌면(source_sig) 그 문서만 처음부터 다시, data/에서 지운 문서는 추출 결과를 지운다
+  (청킹은 매번 전체를 다시 만들고 임베딩은 없어진 청크를 지우므로 검색에서도 빠진다)
 
 실행
     python -m rag.extract                # data/ 아래 지원 형식 전부
@@ -15,16 +17,18 @@ PDF 추출 방식은 config.PDF_EXTRACTOR(.env): plumber(기본) / pymupdf / doc
 """
 
 import argparse
+import hashlib
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from rag import config
-from rag.common import append_jsonl, jsonl_files, load_pages, read_jsonl
+from rag.common import append_jsonl, jsonl_files, load_pages, read_jsonl, write_jsonl
 from rag.extract import formats, pdf, pdf_other
 
 SUPPORTED = {".pdf"} | set(formats.EXTRACTORS) | formats.CONVERT_SUFFIXES
 # PDF(변환된 HWP·DOC 등 포함) 추출 방식. config.PDF_EXTRACTOR로 고른다
-PDF_EXTRACTORS = {"plumber": pdf.extract_file, "pymupdf": pdf_other.pymupdf_file, "docling": pdf_other.docling_file}
+PDF_EXTRACTORS = {"plumber": pdf.extract_file, "pymupdf": pdf_other.pymupdf_file, "docling": pdf_other.docling_file,
+                  "upstage": pdf_other.upstage_file}
 
 
 def extract_pdf(path, skip):
@@ -64,12 +68,40 @@ def pages_of(path, skip):
     return ((len(pages), p) for p in pages if p["page_no"] not in skip), path if suffix in formats.IMAGE_SUFFIXES else None
 
 
+def file_sig(path):
+    """원본 내용 지문 (같은 이름으로 내용이 바뀐 문서를 찾는다)"""
+    return hashlib.sha1(path.read_bytes()).hexdigest()
+
+
+def forget(jsonl):
+    """추출 결과와 그 파일의 그림 변환 결과를 지운다 (내용이 바뀌었거나 원본이 지워진 문서)"""
+    jsonl.unlink(missing_ok=True)
+    key = jsonl.relative_to(config.JSONL_DIR).as_posix() + "#"
+    results = read_jsonl(config.FIG_RESULTS)
+    if any(r["key"].startswith(key) for r in results):
+        write_jsonl(config.FIG_RESULTS, [r for r in results if not r["key"].startswith(key)])
+
+
+def forget_removed(files):
+    """data/에서 지워진 문서의 추출 결과를 지운다 -> 청킹·임베딩에서도 빠진다"""
+    keep = {jsonl_path_for(p) for p in files}
+    removed = [f for f in jsonl_files() if f not in keep]
+    for f in removed:
+        forget(f)
+    return removed
+
+
 def extract_one(path):
-    """(전체 쪽수, 새로 추출한 쪽수)"""
+    """(전체 쪽수, 새로 추출한 쪽수). 원본 내용이 바뀌었으면 처음부터 다시 추출한다"""
     out = jsonl_path_for(path)
-    done = {r["page_no"] for r in read_jsonl(out)}
+    sig = file_sig(path)
+    old = read_jsonl(out)
+    if old and old[0].get("source_sig", sig) != sig:  # source_sig가 없는 예전 결과는 그대로 둔다
+        forget(out)
+        old = []
+    done = {r["page_no"] for r in old}
     pages, render = pages_of(path, done)
-    meta = {"file_name": path.name, "domain": domain_of(path),
+    meta = {"file_name": path.name, "domain": domain_of(path), "source_sig": sig,
             "source_path": path.relative_to(config.BASE_DIR).as_posix(),
             "render_path": render.relative_to(config.BASE_DIR).as_posix() if render else None}
     total = new = 0
@@ -146,6 +178,9 @@ def main():
         skipped = sorted({p.suffix for p in config.DATA_DIR.rglob("*") if p.is_file()} - SUPPORTED - {".csv", ""})
         if skipped:
             print(f"[안내] 지원하지 않는 형식은 건너뜀: {skipped}")
+        if not args.only:  # 일부만 추출할 때는 다른 문서를 지운 것으로 보지 않는다
+            for f in forget_removed(files):
+                print(f"[삭제] 원본이 없어 추출 결과를 지움: {f.relative_to(config.JSONL_DIR).as_posix()}")
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
             futures = {pool.submit(safe_extract, p): p for p in files}
             for i, fut in enumerate(as_completed(futures), start=1):

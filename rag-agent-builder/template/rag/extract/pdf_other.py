@@ -2,6 +2,7 @@
 
 - pymupdf: pymupdf4llm으로 쪽마다 마크다운 (제목 #, 표 |...|). 빠르다. PyMuPDF는 AGPL 라이선스
 - docling: Docling 레이아웃 모델로 쪽마다 마크다운. 표·읽기 순서에 강하지만 무겁다 (torch, 첫 실행 때 모델 다운로드)
+- upstage: Upstage Document Parse API. 한국어 문서·표에 강하다고 알려져 있다. UPSTAGE_API_KEY 필요, 문서를 외부로 보낸다
 
 공통
 - 쪽 하나 = markdown 블록 하나 -> 청킹이 표는 행 단위(헤더 반복), 나머지는 본문 분할 방식으로 자른다
@@ -53,3 +54,27 @@ def docling_file(path, skip):
         if n not in skip:
             size = doc.pages[n].size
             yield total, markdown_page(n, doc.export_to_markdown(page_no=n), size.width, size.height)
+
+
+def upstage_file(path, skip):
+    """Upstage Document Parse (langchain-upstage). 요소(element) 단위로 받아 쪽마다 빈 줄로 잇는다
+    (쪽 단위로 받으면 요소를 공백으로 이어 붙여 마크다운 표·제목 줄이 깨진다). 머리말·꼬리말 요소는 버린다"""
+    # shortcut: page 번호가 1부터라고 가정했다 (langchain-upstage 0.7.7 코드 기준, 실제 API 키로는 미확인). 첫 실행 때 미리보기로 쪽이 맞는지 본다
+    import pdfplumber
+    from langchain_upstage import UpstageDocumentParseLoader
+
+    from rag.common import check_key
+    check_key("upstage")
+    with pdfplumber.open(path) as pdf:
+        sizes = [(p.width, p.height) for p in pdf.pages]
+    todo = [n for n in range(1, len(sizes) + 1) if n not in skip]
+    if not todo:
+        return
+    loader = UpstageDocumentParseLoader(str(path), split="element", output_format="markdown", ocr="auto",
+                                        coordinates=False)
+    by_page = {}
+    for d in loader.load():
+        if d.metadata.get("category") not in ("header", "footer"):
+            by_page.setdefault(d.metadata["page"], []).append(d.page_content)
+    for n in todo:
+        yield len(sizes), markdown_page(n, "\n\n".join(by_page.get(n, [])), *sizes[n - 1])

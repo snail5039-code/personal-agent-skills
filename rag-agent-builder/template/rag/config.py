@@ -17,12 +17,15 @@ load_dotenv(BASE_DIR / ".env", override=True)
 DATA_DIR = BASE_DIR / "data"                  # data/<분야>/문서들 (+ data/ 바로 아래 골든셋 csv)
 OUT_DIR = BASE_DIR / "output"
 # PDF 추출 방식 (extract.PDF_EXTRACTORS): plumber(기본, practice 검증) / pymupdf(pymupdf4llm) / docling
+#   / upstage(Upstage Document Parse API, UPSTAGE_API_KEY 필요, 문서를 외부로 보낸다)
 # 방식마다 추출 결과 폴더(extracted_<방식>)와 청크·컬렉션 이름(<방식>-...)이 따로 생겨 끝까지 나란히 비교할 수 있다
 PDF_EXTRACTOR = os.getenv("PDF_EXTRACTOR", "plumber")
 EXTRACT_DIR = OUT_DIR / ("extracted" if PDF_EXTRACTOR == "plumber" else f"extracted_{PDF_EXTRACTOR}")
 JSONL_DIR = EXTRACT_DIR / "jsonl"             # 페이지별 추출 결과 (청킹 입력)
 IMAGES_DIR = EXTRACT_DIR / "images"           # OCR한 이미지 영역 PNG
 FIG_DIR = EXTRACT_DIR / "figures"             # Gemini로 변환한 그림 PNG + 결과
+FIG_RESULTS = FIG_DIR / "results.jsonl"       # 그림 변환 결과 (문서가 바뀌거나 지워지면 추출 단계가 그 문서 것을 지운다)
+DOC_META = DATA_DIR / "doc_meta.csv"          # (선택) 문서별 메타데이터: file_name + 아무 열(연도·종류 등) -> 검색 필터
 CHUNK_DIR = OUT_DIR / "chunks"
 EVAL_DIR = OUT_DIR / "eval"
 RUNS_DIR = OUT_DIR / "runs"
@@ -73,7 +76,9 @@ RERANKER_MODEL = os.getenv("RERANKER_MODEL", "")
 
 # ---------------- 에이전트 ----------------
 MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수
-PROMPT_VERSION = "p3"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙, p3: 직접 그래프 + Answer 툴
+QUERY_REWRITE = False  # True: 에이전트 앞에 질문 재작성 노드 (후속 질문을 혼자 읽히는 질문으로). 켜기 전후를 evaluate agent로 비교
+CHAT_DB = os.getenv("CHAT_DB", "")  # rag.serve 대화 기억 저장 위치 (예: output/chat.sqlite). 비우면 메모리 (재시작하면 사라짐)
+PROMPT_VERSION = "p4"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙, p3: 직접 그래프 + Answer 툴, p4: search filters
 
 
 def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP, method=CHUNK_METHOD, extractor=PDF_EXTRACTOR):

@@ -33,7 +33,9 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 번호 제목·법령 조문(제N조)으로 구성 | `CHUNK_METHOD="heading"` 후보 (기본 recursive와 `evaluate`로 비교) |
 | 문단이 뚜렷한 보고서·안내문 | `CHUNK_METHOD="paragraph"`·`"sentence"` 후보 |
 | 영어 위주 | BM25 토크나이저(`retriever.BM25Search.tokenize`)를 공백·소문자 기반으로 |
-| 챗봇처럼 이어 묻는 용도 | `python -m rag.agent --chat`으로 후속 질문 확인 (서버에 붙일 때 `RagAgent(memory=True)` + thread_id) |
+| 챗봇처럼 이어 묻는 용도 | `python -m rag.agent --chat`으로 후속 질문 확인. 서비스로 쓰면 `rag.serve`(FastAPI, `CHAT_DB`로 대화 기억 유지) |
+| 연도·종류·부서 등 문서 속성으로 묻는 질문이 많음 | `data/doc_meta.csv`(file_name + 속성 열)를 만들어 문서 조건 검색 |
+| 한국어 공문·HWP가 많고 외부 API 사용 가능 | `PDF_EXTRACTOR=upstage` 후보 (UPSTAGE_API_KEY, 문서를 외부로 보낸다 → 사용자 확인) |
 
 ### 3. 프로젝트 만들기
 1. `template/`을 프로젝트 위치로 복사한다. 이미 있는 파일은 덮어쓰지 않고 차이를 보고한다.
@@ -41,7 +43,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 3. 계획에서 뺀 단계의 모듈과 `requirements.txt` 항목을 지운다. 필요한 형식의 선택 패키지만 남긴다.
 4. `rag/config.py`의 `CORPUS_DESCRIPTION`을 문서 내용에 맞게 쓴다 (에이전트 프롬프트에 들어간다). 다른 값은 근거가 있을 때만 바꾼다.
 5. `.env.example` → `.env`. API 키는 사용자가 직접 넣게 안내하고, 키 값을 대화에 옮겨 적지 않는다.
-6. `pip install -r requirements.txt` (가상환경 권장).
+6. `pip install -r requirements.txt` (가상환경 권장) 후 `pytest`로 설치를 확인한다 (API 키·네트워크 없이 돈다).
 
 ### 4. 단계별 실행과 검수
 모든 명령은 프로젝트 폴더에서 실행한다. 단계마다 표시한 것을 확인하고 문제가 있으면 다음 단계로 넘어가지 않는다.
@@ -55,6 +57,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 임베딩 | `python -m rag.embed` 후 `--query "문서에 있는 질문"` | 검색 결과가 맞는 문서·쪽인지 |
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
 | 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |
+| 서비스 (선택) | `python -m rag.serve` 후 `/ask`·`/ask/stream` | 응답 JSON·SSE 이벤트, thread_id로 대화가 이어지는지 |
 
 추출 품질이 나쁘면 먼저 다른 PDF 추출 방식(`.env`의 `PDF_EXTRACTOR=pymupdf`·`docling`)으로 같은 파일을 추출해 미리보기를 비교하고, 그래도 안 되면 [파이프라인 구조](references/pipeline.md)의 확장 방법을 따라 해당 추출기만 고친다. 방식마다 결과 폴더·청크·컬렉션 이름이 따로라 끝까지 나란히 평가할 수 있다.
 
@@ -70,7 +73,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --limit 5           #
 python -m rag.evaluate agent --golden data/<골든셋>.csv                     # 전체 (끊겨도 이어서)
 python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          # 기본 RAG와 비교
 ```
-`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. 검색이 원인인데 청크·FETCH_K 조정으로 안 풀리면 리랭커(`.env`의 `RERANKER_MODEL`)를 켜고 `evaluate retrieval`의 `agent`·`agent_norerank`를 비교한다. 느리면 report의 `검색 초`로 검색과 LLM 중 어느 쪽이 느린지 먼저 본다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
+`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. 검색이 원인인데 청크·FETCH_K 조정으로 안 풀리면 리랭커(`.env`의 `RERANKER_MODEL`)를 켜고 `evaluate retrieval`의 `agent`·`agent_norerank`를 비교한다. 느리면 report의 `검색 초`로 검색과 LLM 중 어느 쪽이 느린지 먼저 본다. 후속 질문에서 검색어가 엉뚱하면 `config.QUERY_REWRITE = True`를 비교한다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
 
 ## 코드 원칙
 - 설정값은 `rag/config.py`에만, 여러 단계가 쓰는 도구는 `rag/common.py`에만 둔다. 같은 로직을 두 파일에 복사하지 않는다.
@@ -78,11 +81,12 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          #
 - 새 청킹 방식은 `rag/chunk.py`에 `(text, size, overlap) -> [조각]` 함수를 추가하고 `TEXT_SPLITTERS`에 등록한다. 설정 이름(폴더·컬렉션)은 `config.config_name`이 방식별로 나눈다.
 - 새 문서 형식은 `rag/extract/formats.py`에 함수 하나를 추가하고 `EXTRACTORS`에 등록한다. 결과는 반드시 같은 페이지 dict 형식이어야 한다 (청킹 이후 단계는 형식을 모른다).
 - 단계마다 결과를 파일로 남기고(JSONL·미리보기 md·report.md), 다시 실행하면 이어서 하도록 유지한다.
+- 코드를 고치면 `pytest`를 돌린다. 새 기능에는 `tests/`의 가짜 LLM·검색기(`conftest.py`)로 테스트를 하나 더한다.
 - 프롬프트를 바꾸면 `config.PROMPT_VERSION`을 올린다 (평가 결과 폴더가 섞이지 않게).
 - 주석·docstring은 템플릿처럼 한국어로, 파일 맨 위에 규칙·흐름·실행 방법을 쓴다.
 
 ## 마무리 보고
 - 만든 위치와 포함한/뺀 단계, 그 이유
 - 단계별 결과 수치 (문서·쪽·청크 수, 검색 hit@5·MRR, 에이전트 정답률·잘못된 보류·답변 불가 보류·평균 검색·시간)
-- 확인하지 못한 것 (예: 골든셋 미검수, Vision 단계 생략, LibreOffice 없음)
+- `pytest` 결과, 확인하지 못한 것 (예: 골든셋 미검수, Vision 단계 생략, LibreOffice 없음)
 - 다음 개선 후보 1~3개

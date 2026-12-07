@@ -30,7 +30,7 @@ from collections import Counter
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from rag import config
-from rag.common import jsonl_files, load_pages, markdown_row, markdown_table, write_jsonl
+from rag.common import jsonl_files, load_doc_meta, load_pages, markdown_row, markdown_table, norm_name, write_jsonl
 
 PAPER_MAX, PAPER_OVERLAP = 800, 100   # 문단이 이보다 길면 자른다
 FIGURE_MAX = 1000                     # 그림 하나가 이보다 길면 나눈다
@@ -346,12 +346,13 @@ def build(size, overlap, method=config.CHUNK_METHOD):
         raise SystemExit(f"알 수 없는 분할 방식 {method!r} (가능: {', '.join(TEXT_SPLITTERS)})")
     name = config.config_name(size, overlap, method)
     out_dir = config.CHUNK_DIR / name
-    chunks = []
+    chunks, doc_meta = [], load_doc_meta()
     for f in jsonl_files():
         pages = load_pages(f)
         p0 = pages[0]
         by_paragraph = is_paragraph_doc(pages)
         drop = running_lines(pages) if by_paragraph else frozenset()
+        extra = doc_meta.get(norm_name(p0["file_name"]), {})  # data/doc_meta.csv의 문서 메타데이터 (검색 필터)
         for r in pages:
             for i, (text, ct, meta) in enumerate(chunk_page(r, by_paragraph, size, overlap, drop, method)):
                 chunks.append({
@@ -359,7 +360,7 @@ def build(size, overlap, method=config.CHUNK_METHOD):
                     "text": text,
                     "metadata": {"file_name": p0["file_name"], "domain": p0["domain"], "page_no": r["page_no"],
                                  "unit": r.get("unit", "page"), "page_type": r["page_type"], "content_type": ct,
-                                 "doc_type": "paragraph" if by_paragraph else "general", **meta},
+                                 "doc_type": "paragraph" if by_paragraph else "general", **meta, **extra},
                 })
     write_jsonl(out_dir / "chunks.jsonl", chunks)
     write_stats(out_dir, name, chunks)

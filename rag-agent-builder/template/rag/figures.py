@@ -28,7 +28,7 @@ from rag.extract.pdf import body_box, inside
 from rag.ocr import get_layout, get_ocr, open_pages, render
 
 TARGETS = config.FIG_DIR / "targets.jsonl"
-RESULTS = config.FIG_DIR / "results.jsonl"
+RESULTS = config.FIG_RESULTS
 LAYOUT_DPI, CROP_DPI = 150, 200
 MIN_SCORE = 0.5
 MIN_AREA = 0.02          # 페이지 면적 2% 미만(아이콘 등) 제외

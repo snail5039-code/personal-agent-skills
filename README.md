@@ -49,6 +49,8 @@ cd personal-agent-skills
 | 자기소개서 첨삭 | `$cover-letter-writing 아래 자소서 첨삭하고 예상 면접 질문 5개 알려줘` |
 | RAG 에이전트 | `$rag-agent-builder C:\docs 폴더로 RAG 에이전트 만들어줘` |
 | RAG 평가 | `$rag-agent-builder data/golden.csv로 평가하고 개선점 알려줘` |
+| RAG 비교 | `$rag-agent-builder docling 추출이랑 heading 청킹으로 바꿔서 기본값과 비교해줘` |
+| RAG 서비스 | `$rag-agent-builder 이 에이전트 API 서버로 띄워줘` |
 | 채용공고 탐색 | `$korean-job-discovery 서울 신입 백엔드·AI 에이전트 공고 찾아줘` |
 | 장애 조치 | `$incident-fix-report 예약 현황이 계속 실패하는데 원인 찾아서 고쳐줘` |
 | 조치 보고서 | `$incident-fix-report 오늘 고친 거 인수인계용 보고서로 정리해줘` |
@@ -65,9 +67,25 @@ cd personal-agent-skills
 | 단계 | 하는 일 |
 |:---:|:---|
 | 1 | **문서 분석** · 형식, 스캔, 표, 이미지, 2단 논문 확인 |
-| 2 | **프로젝트 생성** · 파이프라인 코드 복사, 필요한 단계만 선택 |
-| 3 | **실행** · 추출 → 청킹 → 임베딩 → 에이전트 |
-| 4 | **평가** · 골든셋으로 검색 · 답변 정확도 · 보류 채점 |
+| 2 | **프로젝트 생성** · 파이프라인 코드 복사, 필요한 단계만 선택, `pytest`로 설치 확인 |
+| 3 | **실행** · 추출 → 청킹 → 임베딩 → 에이전트 (LangGraph 그래프: 재검색 · 보류 · 대화 기억) |
+| 4 | **평가** · 골든셋으로 검색 · 답변 정확도 · 보류 · 검색 시간 채점 |
+| 5 | **(선택) 서비스** · FastAPI `/ask` · `/ask/stream`(SSE), 대화 기억 SQLite |
+
+### 고를 수 있는 것
+
+기본값은 실험(PDF 59개 · 309문제)으로 정한 값이고, 나머지는 같은 골든셋으로 나란히 비교해 고릅니다.
+
+| 무엇 | 선택지 (기본 **굵게**) |
+|:---|:---|
+| PDF 추출 | **plumber**, pymupdf, docling, Upstage Document Parse(API) |
+| 청킹 | **길이(recursive)**, 문장, 문단, 제목·조문(heading), 의미(semantic) |
+| 답변 모델 | **Gemini**, Claude, GPT, Ollama(로컬) 등 → `references/models.md` |
+| 임베딩 | **gemini-embedding-2**, text-embedding-3, bge-m3 · KURE-v1(로컬), 차원 축소 |
+| 검색 | **Hybrid(벡터 + BM25)**, + 리랭커(한국어 bge-reranker-v2-m3-ko 등), + 문서 조건(연도 · 종류) |
+| 에이전트 | **재검색 최대 3회 · 근거 없으면 보류**, + 질문 재작성 노드, 분기는 `route_*`에 노드 추가 |
+
+문서를 바꾸거나 지우고 다시 돌리면 바뀐 문서만 다시 추출하고, 지운 문서는 검색에서 빠집니다.
 
 ### 지원 형식
 
@@ -83,8 +101,8 @@ cd personal-agent-skills
 | 항목 | 내용 |
 |:---|:---|
 | Python | 3.13 |
-| API 키 | `GOOGLE_API_KEY` (`.env`에서 OpenAI · Claude로 변경 가능) |
-| 선택 | LibreOffice (HWP · DOC 처리 시) |
+| API 키 | `GOOGLE_API_KEY` (`.env`에서 OpenAI · Claude · 로컬 모델로 변경 가능) |
+| 선택 | LibreOffice (HWP · DOC), `UPSTAGE_API_KEY` (Upstage 추출), FastAPI · uvicorn (서비스) |
 
 <br>
 
