@@ -37,7 +37,7 @@ python -m rag.make_golden             # (골든셋이 없을 때) 초안 -> 반�
 |---|---|
 | `rag/config.py` | 경로·모델·추출/청킹/검색/에이전트 설정 (설정은 여기서만 바꾼다) |
 | `rag/common.py` | JSONL·마크다운 표·모델 생성 등 공통 도구 |
-| `rag/extract/` | 형식별 추출 (PDF / DOCX·PPTX·XLSX·CSV·HTML·MD·TXT·이미지 / HWP 등은 LibreOffice 변환) |
+| `rag/extract/` | 형식별 추출 (PDF: plumber 기본·pymupdf·docling 중 `PDF_EXTRACTOR` / DOCX·PPTX·XLSX·CSV·HTML·MD·TXT·이미지 / HWP 등은 LibreOffice 변환) |
 | `rag/ocr.py`, `rag/figures.py` | 이미지 글자 OCR, 차트·도식 Vision 변환 |
 | `rag/chunk.py` | 본문=분할 방식(길이·문장·문단·제목·의미, 논문형은 문단), 표=행 단위+헤더 반복, 그림=통째로 |
 | `rag/embed.py`, `rag/retriever.py` | Chroma 임베딩, Hybrid(벡터+Kiwi BM25, RRF) + 앞뒤 청크 + 분야 보완 검색 (+ 선택 리랭커) |

@@ -7,6 +7,9 @@ python-pptx==1.0.2      # .pptx
 openpyxl==3.1.5         # .xlsx
 beautifulsoup4==4.15.0  # .html (+ OCR 표 복원)
 pillow==12.3.0          # 이미지 파일
+# (선택) 다른 PDF 추출 방식 - config.PDF_EXTRACTOR를 바꿀 때만 (2026-12 Python 3.12에서 샘플 PDF로 확인)
+# pymupdf4llm==2.2       # PDF_EXTRACTOR=pymupdf (PyMuPDF는 AGPL 라이선스)
+# docling==2.156.0       # PDF_EXTRACTOR=docling (torch 포함 무거움, 첫 실행 때 모델 다운로드)
 
 # (선택) 이미지 OCR·그림 찾기 - rag.ocr, rag.figures를 쓸 때만
 rapidocr==3.10.0

@@ -1,6 +1,7 @@
 """1. 추출: data/ 아래 문서 -> 페이지(위치)별 JSONL + 미리보기 md
 
-형식마다 추출기를 고르고(pdf.py / formats.py) 결과는 모두 같은 페이지 dict로 저장한다.
+형식마다 추출기를 고르고(pdf.py / pdf_other.py / formats.py) 결과는 모두 같은 페이지 dict로 저장한다.
+PDF 추출 방식은 config.PDF_EXTRACTOR(.env): plumber(기본) / pymupdf / docling -> 결과는 output/extracted[_<방식>]/
     {file_name, domain, source_path, render_path, total_pages, page_no, page_type, char_count, blocks:[...]}
     blocks: text / table(headers, rows, footnotes) / markdown / image(needs_vision) / figure
 - 분야(domain) = data/<분야>/ 폴더 이름 (바로 아래 파일은 "all")
@@ -19,9 +20,15 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from rag import config
 from rag.common import append_jsonl, jsonl_files, load_pages, read_jsonl
-from rag.extract import formats, pdf
+from rag.extract import formats, pdf, pdf_other
 
 SUPPORTED = {".pdf"} | set(formats.EXTRACTORS) | formats.CONVERT_SUFFIXES
+# PDF(변환된 HWP·DOC 등 포함) 추출 방식. config.PDF_EXTRACTOR로 고른다
+PDF_EXTRACTORS = {"plumber": pdf.extract_file, "pymupdf": pdf_other.pymupdf_file, "docling": pdf_other.docling_file}
+
+
+def extract_pdf(path, skip):
+    return PDF_EXTRACTORS[config.PDF_EXTRACTOR](path, skip)
 
 
 def domain_of(path):
@@ -45,14 +52,14 @@ def pages_of(path, skip):
     if suffix in formats.CONVERT_SUFFIXES:
         converted = formats.convert_to_pdf(path)
         if converted:
-            return pdf.extract_file(converted, skip), converted
+            return extract_pdf(converted, skip), converted
         if suffix == ".hwpx":
             print(f"  [안내] LibreOffice가 없어 {path.name}은 본문 글자만 읽습니다 (표·이미지 제외)")
             pages = formats.hwpx_text_pages(path)
             return ((len(pages), p) for p in pages if p["page_no"] not in skip), None
         raise RuntimeError(f"{path.name}: LibreOffice(soffice)가 없어 변환할 수 없습니다. 설치하거나 PDF로 저장해 넣으세요.")
     if suffix == ".pdf":
-        return pdf.extract_file(path, skip), path
+        return extract_pdf(path, skip), path
     pages = formats.EXTRACTORS[suffix](path)
     return ((len(pages), p) for p in pages if p["page_no"] not in skip), path if suffix in formats.IMAGE_SUFFIXES else None
 
@@ -127,6 +134,9 @@ def main():
     parser.add_argument("--preview-only", action="store_true")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = parser.parse_args()
+    if config.PDF_EXTRACTOR not in PDF_EXTRACTORS:
+        raise SystemExit(f"PDF_EXTRACTOR={config.PDF_EXTRACTOR!r}는 없는 방식입니다 (가능: {', '.join(PDF_EXTRACTORS)})")
+    print(f"PDF 추출 방식: {config.PDF_EXTRACTOR} -> {config.EXTRACT_DIR}")
 
     if not args.preview_only:
         # 골든셋 csv는 문서가 아니다 -> data/ 바로 아래 csv는 빼고, 분야 폴더 안 csv만 문서로 읽는다

@@ -316,7 +316,9 @@ def chunk_page(r, by_paragraph, size, overlap, drop_lines, method="recursive"):
             continue
         flush_text()  # 본문이 아닌 블록을 만나면 그 전까지의 본문을 먼저 자른다
         if ct == "markdown":
-            out.extend((p, "text", {"method": "markdown"}) for p in split_markdown(b["text"], size, overlap, split))
+            # 마크다운 표 조각(pymupdf·docling 추출, md 파일의 표)은 table로 -> 평가의 근거 유형·STATS가 맞게
+            out.extend((p, "table" if p.lstrip().startswith("|") else "text", {"method": "markdown"})
+                       for p in split_markdown(b["text"], size, overlap, split))
         elif ct == "table":
             header = markdown_table(b["headers"], []).split("\n")
             out.extend((p, "table", {"table_id": b["table_id"], "method": "table_rows"})

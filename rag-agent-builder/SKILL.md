@@ -28,6 +28,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 둘 다 없음 | `ocr.py`·`figures.py`와 OCR 패키지를 빼고 설치 |
 | HWP·DOC·PPT 등 | LibreOffice로 PDF 변환 (없으면 설치 안내 또는 PDF로 저장 요청. HWPX는 본문 글자만이라도 읽힘) |
 | 2단 논문형 PDF | `PARAGRAPH_MODE="auto"`가 문단 단위로 자름 (그대로) |
+| 표·레이아웃이 복잡한 PDF (병합 셀, 다단, 표가 많은 보고서) | 기본 plumber로 먼저 추출해 미리보기 확인. 깨지면 `PDF_EXTRACTOR=docling`·`pymupdf`로 추출해 비교 |
 | 분야가 섞여 있음 | `data/<분야>/`로 나눠 넣기 → 에이전트가 domain을 지정해 검색 |
 | 번호 제목·법령 조문(제N조)으로 구성 | `CHUNK_METHOD="heading"` 후보 (기본 recursive와 `evaluate`로 비교) |
 | 문단이 뚜렷한 보고서·안내문 | `CHUNK_METHOD="paragraph"`·`"sentence"` 후보 |
@@ -55,7 +56,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
 | 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |
 
-추출 품질이 나쁘면 [파이프라인 구조](references/pipeline.md)의 확장 방법을 따라 해당 추출기만 고친다.
+추출 품질이 나쁘면 먼저 다른 PDF 추출 방식(`.env`의 `PDF_EXTRACTOR=pymupdf`·`docling`)으로 같은 파일을 추출해 미리보기를 비교하고, 그래도 안 되면 [파이프라인 구조](references/pipeline.md)의 확장 방법을 따라 해당 추출기만 고친다. 방식마다 결과 폴더·청크·컬렉션 이름이 따로라 끝까지 나란히 평가할 수 있다.
 
 ### 5. 골든셋
 [평가 가이드](references/evaluation.md)의 CSV 형식을 따른다.

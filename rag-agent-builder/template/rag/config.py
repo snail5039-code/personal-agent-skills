@@ -16,7 +16,10 @@ load_dotenv(BASE_DIR / ".env", override=True)
 # ---------------- 경로 ----------------
 DATA_DIR = BASE_DIR / "data"                  # data/<분야>/문서들 (+ data/ 바로 아래 골든셋 csv)
 OUT_DIR = BASE_DIR / "output"
-EXTRACT_DIR = OUT_DIR / "extracted"
+# PDF 추출 방식 (extract.PDF_EXTRACTORS): plumber(기본, practice 검증) / pymupdf(pymupdf4llm) / docling
+# 방식마다 추출 결과 폴더(extracted_<방식>)와 청크·컬렉션 이름(<방식>-...)이 따로 생겨 끝까지 나란히 비교할 수 있다
+PDF_EXTRACTOR = os.getenv("PDF_EXTRACTOR", "plumber")
+EXTRACT_DIR = OUT_DIR / ("extracted" if PDF_EXTRACTOR == "plumber" else f"extracted_{PDF_EXTRACTOR}")
 JSONL_DIR = EXTRACT_DIR / "jsonl"             # 페이지별 추출 결과 (청킹 입력)
 IMAGES_DIR = EXTRACT_DIR / "images"           # OCR한 이미지 영역 PNG
 FIG_DIR = EXTRACT_DIR / "figures"             # Gemini로 변환한 그림 PNG + 결과
@@ -73,9 +76,10 @@ MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수
 PROMPT_VERSION = "p3"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙, p3: 직접 그래프 + Answer 툴
 
 
-def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP, method=CHUNK_METHOD):
-    """청킹 설정 이름 = 청크 폴더·Chroma 컬렉션 이름 (recursive는 예전 이름 base_ 그대로)"""
-    return f"{'base' if method == 'recursive' else method}_{size}_{overlap}"
+def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP, method=CHUNK_METHOD, extractor=PDF_EXTRACTOR):
+    """청킹 설정 이름 = 청크 폴더·Chroma 컬렉션 이름 (plumber + recursive는 예전 이름 base_500_60 그대로)"""
+    prefix = "" if extractor == "plumber" else f"{extractor}-"
+    return f"{prefix}{'base' if method == 'recursive' else method}_{size}_{overlap}"
 
 
 DEFAULT_CONFIG = config_name()

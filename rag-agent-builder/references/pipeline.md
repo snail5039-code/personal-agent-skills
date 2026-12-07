@@ -14,7 +14,8 @@
 │   ├─ common.py            JSONL·마크다운 표·LLM/임베딩 모델·파일명 정규화
 │   ├─ extract/
 │   │   ├─ __init__.py      1. 형식별 추출기 고르기 -> 페이지 JSONL + 미리보기  (python -m rag.extract)
-│   │   ├─ pdf.py           PDF: 여백·표·2단·이미지 후보·스캔 판정
+│   │   ├─ pdf.py           PDF (plumber, 기본): 여백·표·2단·이미지 후보·스캔 판정
+│   │   ├─ pdf_other.py     PDF 다른 방식: pymupdf(pymupdf4llm)·docling -> 쪽마다 markdown 블록
 │   │   └─ formats.py       DOCX·PPTX·XLSX/CSV·HTML·MD/TXT·이미지·LibreOffice 변환
 │   ├─ ocr.py               2. (선택) 이미지 영역 OCR + 이미지 속 표 복원
 │   ├─ figures.py           3. (선택) 차트·도식 찾기 -> Vision 모델로 마크다운 -> 반영
@@ -25,7 +26,7 @@
 │   ├─ evaluate.py          7. 골든셋 평가 (retrieval / agent)
 │   └─ make_golden.py       (선택) 골든셋 초안
 ├─ output/
-│   ├─ extracted/           jsonl/, preview/, INDEX.md, images/, figures/
+│   ├─ extracted/           jsonl/, preview/, INDEX.md, images/, figures/  (다른 PDF 방식은 extracted_<방식>/)
 │   ├─ chunks/<설정>/       chunks.jsonl, STATS.md, preview/  (설정 = base_500_60, sentence_500_60 ...)
 │   ├─ eval/                retrieval/, agent/ (report.md, details.jsonl)
 │   └─ runs/                agent_runs.jsonl (질문마다 실행 기록)
@@ -73,7 +74,8 @@
 |---|---|
 | 새 문서 형식 | `extract/formats.py`에 `xxx_pages(path) -> [page dict]` 추가, `EXTRACTORS`에 확장자 등록. 쪽 개념이 없으면 `sections()`로 나눈다 |
 | PDF 머리말·꼬리말이 남음/본문이 잘림 | `config.MARGIN` (미리보기로 확인) |
-| 특정 PDF 표가 깨짐 | `config.MIN_TABLE_TEXT_RATIO`, 또는 `pdf.extract_tables`의 판정 |
+| 특정 PDF 표가 깨짐 | 다른 추출 방식 비교(`PDF_EXTRACTOR=docling`·`pymupdf`), 또는 `config.MIN_TABLE_TEXT_RATIO`·`pdf.extract_tables`의 판정 |
+| PDF 추출 방식 추가 (예: 외부 문서 파서 API) | `pdf_other.py`에 `(path, skip) -> (전체 쪽수, 페이지 dict)` 반복 함수, `extract/__init__.py`의 `PDF_EXTRACTORS`에 등록. 쪽 전체를 markdown 블록 하나로 넣으면 청킹은 그대로 된다 |
 | 문단 단위로 자를 문서 지정 | `config.PARAGRAPH_FILES` / `PARAGRAPH_MODE` |
 | 모델 바꾸기 | [모델 고르기](models.md). `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
 | 리랭커 켜기 | `.env`의 `RERANKER_MODEL` + `sentence-transformers` 설치. hybrid 후보 fetch_k개를 크로스인코더로 재정렬해 k개 → `evaluate retrieval`이 `agent`(켬)·`agent_norerank`(끔)를 같이 낸다 |
