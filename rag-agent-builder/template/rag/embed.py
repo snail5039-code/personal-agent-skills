@@ -20,11 +20,12 @@ BATCH = 100
 
 
 def get_store(collection):
-    """임베딩 모델 + Chroma 컬렉션(코사인). retriever.py도 이걸로 연다"""
+    """임베딩 모델 + Chroma 컬렉션(코사인). retriever.py도 이걸로 연다.
+    EMBEDDING_DIM을 쓰면 컬렉션 이름에 _d<차원>이 붙는다 (차원이 다른 벡터가 한 컬렉션에 섞이지 않게)"""
     import chromadb
     from langchain_chroma import Chroma
     client = chromadb.PersistentClient(path=str(config.VECTORDB_DIR))
-    return Chroma(collection_name=collection, client=client, collection_metadata={"hnsw:space": "cosine"},
+    return Chroma(collection_name=config.store_name(collection), client=client, collection_metadata={"hnsw:space": "cosine"},
                   embedding_function=embedding_model())
 
 

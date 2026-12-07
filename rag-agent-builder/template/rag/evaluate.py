@@ -138,7 +138,7 @@ def eval_retrieval(args):
         return [{"name": f"{name} · {s}", "count": len(rs), **{m: mean(float(x[m]) for x in rs) for m in metrics}}
                 for s in strategies if (rs := [x for x in rows if x["strategy"] == s])]
 
-    out = config.EVAL_DIR / "retrieval" / f"{stem(args.golden)}__{args.config}"
+    out = config.EVAL_DIR / "retrieval" / f"{stem(args.golden)}__{config.store_name(args.config)}"
     write_jsonl(out / "details.jsonl", results)
     md = [f"# 검색 평가 - {args.golden} / {args.config} / k={args.k}", ""]
     md += grouped_tables(results, summarize, RET_COLUMNS)
@@ -217,7 +217,7 @@ def eval_agent(args):
     model = args.model or config.LLM_MODEL
     opts = (f"nb{args.neighbors}" + ("_fb" if args.domain_fallback else "") + ("_rr" if config.RERANKER_MODEL else "")
             + f"_{config.PROMPT_VERSION}")
-    name = "__".join([stem(args.golden), args.config, model, opts + ("_rag" if args.mode == "rag" else "")]
+    name = "__".join([stem(args.golden), config.store_name(args.config), model, opts + ("_rag" if args.mode == "rag" else "")]
                      + ([args.tag] if args.tag else []))
     out = config.EVAL_DIR / "agent" / name
     details = out / "details.jsonl"

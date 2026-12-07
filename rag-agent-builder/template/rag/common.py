@@ -95,7 +95,17 @@ def embedding_model():
     """임베딩 모델 (config.EMBEDDING_PROVIDER). 모델을 바꾸면 벡터DB를 다시 만들어야 한다"""
     from langchain.embeddings import init_embeddings
     check_key(config.EMBEDDING_PROVIDER)
-    return init_embeddings(config.EMBEDDING_MODEL, provider=config.EMBEDDING_PROVIDER)
+    options = {}
+    if config.EMBEDDING_DIM:
+        param = DIM_PARAMS.get(config.EMBEDDING_PROVIDER)
+        if not param:
+            raise SystemExit(f"{config.EMBEDDING_PROVIDER}는 EMBEDDING_DIM을 지원하지 않습니다 (가능: {', '.join(DIM_PARAMS)}).")
+        options[param] = config.EMBEDDING_DIM
+    return init_embeddings(config.EMBEDDING_MODEL, provider=config.EMBEDDING_PROVIDER, **options)
+
+
+# provider별 임베딩 차원 인자 이름
+DIM_PARAMS = {"google_genai": "output_dimensionality", "openai": "dimensions", "azure_openai": "dimensions"}
 
 
 # ---------------- 기타 ----------------

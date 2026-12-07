@@ -34,6 +34,9 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")          # 에이전
 VISION_MODEL = os.getenv("VISION_MODEL", "gemini-3.6-flash")         # 차트·다이어그램 -> 마크다운
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gemini-3.5-flash-lite")      # 평가 채점 (실험끼리 고정)
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-2")
+# 임베딩 차원 (비우면 모델 기본값: gemini-embedding-2는 3072). google_genai·openai·azure_openai만 지원
+# 줄이면 벡터DB가 작아지고 검색이 빨라진다 (Google 권장 768·1536). 컬렉션·평가 폴더 이름에 _d<차원>이 붙는다
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM") or 0) or None
 
 # 에이전트 프롬프트에 들어가는 문서 설명
 CORPUS_DESCRIPTION = "한국어 문서"  # 예: "금융·법률 분야 한국어 보고서와 판례"
@@ -76,6 +79,11 @@ def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP, method=CHUNK_METHOD):
 
 
 DEFAULT_CONFIG = config_name()
+
+
+def store_name(name):
+    """Chroma 컬렉션·평가 결과 이름 = 청킹 설정 이름 (+ 차원). 청크는 차원과 상관없이 같이 쓴다"""
+    return f"{name}_d{EMBEDDING_DIM}" if EMBEDDING_DIM else name
 
 
 def domains():
