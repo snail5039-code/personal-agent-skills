@@ -20,6 +20,7 @@ python -m rag.extract                 # 1. 추출 -> output/extracted/INDEX.md �
 python -m rag.ocr                     # 2. (선택) 스캔·이미지 OCR
 python -m rag.figures                 # 3. (선택) 차트·도식 -> 마크다운 (Vision 모델)
 python -m rag.chunk                   # 4. 청킹 -> output/chunks/base_500_60/STATS.md
+python -m rag.chunk --method sentence #    (비교) 문장 단위 -> sentence_500_60 (이후 단계는 --config sentence_500_60)
 python -m rag.embed                   # 5. 임베딩 -> vectordb/
 python -m rag.embed --query "질문"     #    검색 확인
 python -m rag.agent "질문" --show-searches                       # 6. 에이전트에 질문
@@ -38,7 +39,7 @@ python -m rag.make_golden             # (골든셋이 없을 때) 초안 -> 반�
 | `rag/common.py` | JSONL·마크다운 표·모델 생성 등 공통 도구 |
 | `rag/extract/` | 형식별 추출 (PDF / DOCX·PPTX·XLSX·CSV·HTML·MD·TXT·이미지 / HWP 등은 LibreOffice 변환) |
 | `rag/ocr.py`, `rag/figures.py` | 이미지 글자 OCR, 차트·도식 Vision 변환 |
-| `rag/chunk.py` | 본문=길이 기준(논문형은 문단), 표=행 단위+헤더 반복, 그림=통째로 |
+| `rag/chunk.py` | 본문=분할 방식(길이·문장·의미, 논문형은 문단), 표=행 단위+헤더 반복, 그림=통째로 |
 | `rag/embed.py`, `rag/retriever.py` | Chroma 임베딩, Hybrid(벡터+Kiwi BM25, RRF) + 앞뒤 청크 + 분야 보완 검색 (+ 선택 리랭커) |
 | `rag/agent.py` | 에이전트 그래프(재검색·보류·대화 기억, 분기는 `route_*`) / 기본 RAG(1회 검색) |
 | `rag/evaluate.py` | 골든셋 평가 (검색 hit·MRR / 에이전트 정답률·근거 적중·보류) |

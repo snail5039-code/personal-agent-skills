@@ -48,7 +48,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 추출 | `python -m rag.extract` | `output/extracted/INDEX.md`: 오류 0, 스캔형 수가 예상과 맞는지. 미리보기 2~3개를 열어 표·읽기 순서·머리말 제거 확인 |
 | OCR (선택) | `python -m rag.ocr` | 미리보기에서 OCR 글자 품질, "Vision 대기" 수 |
 | 그림 (선택) | `python -m rag.figures --limit 5` → 확인 후 `python -m rag.figures` | 차트 값·도식 관계가 원본 PNG와 맞는지 |
-| 청킹 | `python -m rag.chunk` | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단 끊김 |
+| 청킹 | `python -m rag.chunk` (비교: `--method sentence`·`semantic`, `--size`·`--overlap`) | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단·문장 끊김 |
 | 임베딩 | `python -m rag.embed` 후 `--query "문서에 있는 질문"` | 검색 결과가 맞는 문서·쪽인지 |
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
 | 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |
@@ -72,6 +72,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          #
 ## 코드 원칙
 - 설정값은 `rag/config.py`에만, 여러 단계가 쓰는 도구는 `rag/common.py`에만 둔다. 같은 로직을 두 파일에 복사하지 않는다.
 - 에이전트 흐름을 바꿀 때는 `rag/agent.py` 그래프에 노드를 더하고, 분기 조건은 `route_*` 함수에 State 데이터로만 쓴다 (노드 안에서 다음 노드를 정하지 않는다).
+- 새 청킹 방식은 `rag/chunk.py`에 `(text, size, overlap) -> [조각]` 함수를 추가하고 `TEXT_SPLITTERS`에 등록한다. 설정 이름(폴더·컬렉션)은 `config.config_name`이 방식별로 나눈다.
 - 새 문서 형식은 `rag/extract/formats.py`에 함수 하나를 추가하고 `EXTRACTORS`에 등록한다. 결과는 반드시 같은 페이지 dict 형식이어야 한다 (청킹 이후 단계는 형식을 모른다).
 - 단계마다 결과를 파일로 남기고(JSONL·미리보기 md·report.md), 다시 실행하면 이어서 하도록 유지한다.
 - 프롬프트를 바꾸면 `config.PROMPT_VERSION`을 올린다 (평가 결과 폴더가 섞이지 않게).

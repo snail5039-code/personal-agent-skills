@@ -45,6 +45,11 @@ MIN_TABLE_TEXT_RATIO = 0.7    # 표로 읽은 글자가 표 영역 실제 글자
 
 # ---------------- 청킹 ----------------
 CHUNK_SIZE, CHUNK_OVERLAP = 500, 60   # 300/50·500/60·800/100 비교에서 에이전트 정답률이 가장 높았던 값
+# 일반 문서 본문을 자르는 방식 (chunk.TEXT_SPLITTERS). 표·그림·OCR·문단 문서는 방식과 상관없이 기존 규칙
+#   recursive: 길이 기준 (기본, practice 실험값) / sentence: Kiwi 문장 단위로 size까지 채움
+#   semantic : 이웃 문장 임베딩이 멀어지는 곳에서 끊음 (문장 수만큼 임베딩 API 비용)
+CHUNK_METHOD = "recursive"
+SEMANTIC_PERCENTILE = 90              # semantic: 이웃 문장 거리가 이 백분위보다 크면 끊는다 (낮출수록 잘게)
 PARAGRAPH_MODE = "auto"               # auto: 2단·글자 많은 PDF(논문)는 문단 단위 / none: 모두 길이 기준 / all: 모두 문단
 PARAGRAPH_FILES: set[str] = set()     # auto 판정과 상관없이 문단 단위로 자를 파일명
 PARAGRAPH_MIN_CHARS = 1500            # auto 판정: 쪽당 평균 글자 수 하한
@@ -64,9 +69,9 @@ MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수
 PROMPT_VERSION = "p3"  # 프롬프트를 바꾸면 올린다 (평가 결과 폴더가 섞이지 않게). p2: 후속 질문·보안 규칙, p3: 직접 그래프 + Answer 툴
 
 
-def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
-    """청킹 설정 이름 = 청크 폴더·Chroma 컬렉션 이름"""
-    return f"base_{size}_{overlap}"
+def config_name(size=CHUNK_SIZE, overlap=CHUNK_OVERLAP, method=CHUNK_METHOD):
+    """청킹 설정 이름 = 청크 폴더·Chroma 컬렉션 이름 (recursive는 예전 이름 base_ 그대로)"""
+    return f"{'base' if method == 'recursive' else method}_{size}_{overlap}"
 
 
 DEFAULT_CONFIG = config_name()

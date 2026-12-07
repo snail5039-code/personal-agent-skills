@@ -18,7 +18,7 @@
 │   │   └─ formats.py       DOCX·PPTX·XLSX/CSV·HTML·MD/TXT·이미지·LibreOffice 변환
 │   ├─ ocr.py               2. (선택) 이미지 영역 OCR + 이미지 속 표 복원
 │   ├─ figures.py           3. (선택) 차트·도식 찾기 -> Vision 모델로 마크다운 -> 반영
-│   ├─ chunk.py             4. 콘텐츠 종류별 청킹
+│   ├─ chunk.py             4. 콘텐츠 종류별 청킹 (본문 분할 방식: recursive·sentence·semantic)
 │   ├─ embed.py             5. Chroma 임베딩 (이어서 실행)
 │   ├─ retriever.py         검색기 (similarity·mmr·bm25·hybrid + 에이전트 검색)
 │   ├─ agent.py             6. RAG 에이전트(LangGraph 그래프: agent·search·finalize·respond) / 기본 RAG
@@ -26,7 +26,7 @@
 │   └─ make_golden.py       (선택) 골든셋 초안
 ├─ output/
 │   ├─ extracted/           jsonl/, preview/, INDEX.md, images/, figures/
-│   ├─ chunks/<설정>/       chunks.jsonl, STATS.md, preview/
+│   ├─ chunks/<설정>/       chunks.jsonl, STATS.md, preview/  (설정 = base_500_60, sentence_500_60 ...)
 │   ├─ eval/                retrieval/, agent/ (report.md, details.jsonl)
 │   └─ runs/                agent_runs.jsonl (질문마다 실행 기록)
 └─ vectordb/                Chroma + BM25 캐시 (다시 만들 수 있음, git 제외)
@@ -78,6 +78,7 @@
 | 모델 바꾸기 | `.env`의 `LLM_PROVIDER`·`LLM_MODEL`·`EMBEDDING_PROVIDER`·`EMBEDDING_MODEL` (langchain-openai 등 패키지 추가). 임베딩을 바꾸면 `vectordb/` 삭제 후 `rag.embed` |
 | 리랭커 켜기 | `.env`의 `RERANKER_MODEL` + `sentence-transformers` 설치. hybrid 후보 fetch_k개를 크로스인코더로 재정렬해 k개 → `evaluate retrieval`이 `agent`(켬)·`agent_norerank`(끔)를 같이 낸다 |
 | 후속 질문(대화) | `RagAgent(memory=True)` + `ask(질문, thread_id=...)`. 서버에 붙이면 `InMemorySaver`를 DB checkpointer로 바꾼다 |
+| 청킹 방식 바꾸기·추가 | `python -m rag.chunk --method sentence` → `rag.embed --config sentence_500_60` → `evaluate --config sentence_500_60`로 비교. 기본으로 쓰려면 `config.CHUNK_METHOD`. 새 방식은 `chunk.TEXT_SPLITTERS`에 함수 등록 (표·그림·OCR·문단 문서 규칙은 방식과 상관없이 유지) |
 | 분기 추가 (예: 리랭커 점수 낮으면 바로 보류, 질문 재작성, 검색 결과 채점) | `agent.py` 그래프: 노드 함수 → `build_graph`에 `add_node` → `route_*`에 조건 한 줄. 조건은 State 데이터(`searches`의 chunks·top_score·sec, `answer`, `messages`)로만 판단 |
 | 툴 추가 (계산기·웹검색 등) | 툴 정의 함수(docstring에 Args)를 만들어 `build_graph`의 `bind_tools`에 넣고, 실행 노드 + `route_after_agent` 조건 추가. 툴이 여러 개로 늘면 앞단 분류 노드 검토 |
 | 영어 문서 | `BM25Search.tokenize`를 공백·소문자 기반으로 |

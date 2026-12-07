@@ -1,9 +1,10 @@
 """4. 청킹: 추출 JSONL -> chunks.jsonl (청크는 페이지를 넘지 않는다 -> 출처 쪽이 정확)
 
 콘텐츠 종류별 규칙
-- text      : 일반 문서는 RecursiveCharacterTextSplitter(size, overlap)
-              문단 문서(2단 논문 등)는 문단 단위 (긴 문단은 소제목을 반복하며 자름) -> is_paragraph_doc()
-- markdown  : md·txt 원문. 표는 행 단위, 나머지는 길이 기준 (content_type은 text로 저장)
+- text      : 일반 문서는 본문 분할 방식(--method, 기본 config.CHUNK_METHOD)으로
+                recursive(길이 기준) / sentence(Kiwi 문장 단위로 size까지) / semantic(문장 임베딩 거리로 끊음)
+              문단 문서(2단 논문 등)는 방식과 상관없이 문단 단위 (긴 문단은 소제목을 반복하며 자름) -> is_paragraph_doc()
+- markdown  : md·txt 원문. 표는 행 단위, 나머지는 본문 분할 방식 (content_type은 text로 저장)
 - table     : 행 단위로 자르고 조각마다 헤더·각주 반복
 - image_text: OCR/Gemini 텍스트. 안의 마크다운 표는 행 단위, 나머지는 길이 기준
 - figure    : 그림 하나 = 한 청크, 길면 제목 줄을 반복하며 나눔
@@ -11,9 +12,13 @@
 
 chunk_id = <분야>/<파일>/p<쪽 3자리>/c<순서 2자리>  (retriever가 앞뒤 청크를 찾을 때 이 형식을 쓴다)
 
+새 분할 방식 추가: (text, size, overlap) -> [조각] 함수를 만들어 TEXT_SPLITTERS에 등록한다
+결과 폴더·Chroma 컬렉션 이름 = config.config_name (recursive는 base_<size>_<overlap>, 나머지는 <방식>_<size>_<overlap>)
+
 실행
     python -m rag.chunk                          # 기본 500/60 -> output/chunks/base_500_60/
     python -m rag.chunk --size 300 --overlap 50  # 비교용 설정
+    python -m rag.chunk --method sentence        # -> output/chunks/sentence_500_60/ (embed·evaluate는 --config sentence_500_60)
 """
 
 import argparse
@@ -37,6 +42,80 @@ HANGUL = re.compile(r"[가-힣]")
 
 def splitter(size, overlap, **kw):
     return RecursiveCharacterTextSplitter(chunk_size=size, chunk_overlap=overlap, **kw)
+
+
+# ---------------- 본문 분할 방식 (CHUNK_METHOD) ----------------
+
+def split_recursive(text, size, overlap):
+    return splitter(size, overlap).split_text(text)
+
+
+_kiwi = None
+
+
+def sentences(text):
+    """Kiwi 문장 분리. 줄바꿈으로 끊긴 문장('...이\n다.')도 한 문장으로 본다"""
+    global _kiwi
+    if _kiwi is None:
+        from kiwipiepy import Kiwi
+        _kiwi = Kiwi()
+    return [t for s in _kiwi.split_into_sents(text) if (t := text[s.start:s.end].strip())]
+
+
+def pack(sents, size, overlap):
+    """문장을 순서대로 size까지 채운다. 다음 조각은 앞 조각 끝 문장들(합쳐 overlap자 이내)로 시작한다.
+    size보다 긴 문장 하나는 길이 기준으로 자른다"""
+    parts, cur = [], []
+    joined = lambda xs: " ".join(xs)
+    for s in sents:
+        if len(s) > size:
+            parts += [joined(cur)] if cur else []
+            parts += split_recursive(s, size, overlap)
+            cur = []
+            continue
+        if cur and len(joined(cur + [s])) > size:
+            parts.append(joined(cur))
+            tail = []
+            for x in reversed(cur):
+                if len(joined([x] + tail)) > overlap:
+                    break
+                tail.insert(0, x)
+            cur = tail if len(joined(tail + [s])) <= size else []
+        cur.append(s)
+    return parts + ([joined(cur)] if cur else [])
+
+
+def split_sentence(text, size, overlap):
+    return pack(sentences(text), size, overlap)
+
+
+_embedder = None
+
+
+def split_semantic(text, size, overlap):
+    """이웃 문장 임베딩의 코사인 거리가 SEMANTIC_PERCENTILE 백분위보다 큰 곳에서 끊고, 덩어리는 문장 단위로 size까지 채운다"""
+    global _embedder
+    sents = sentences(text)
+    if len(sents) < 3:
+        return pack(sents, size, overlap)
+    if _embedder is None:
+        from rag.common import embedding_model
+        _embedder = embedding_model()
+    vecs = _embedder.embed_documents(sents)
+    norm = lambda v: sum(x * x for x in v) ** 0.5
+    dist = [1 - sum(x * y for x, y in zip(a, b)) / (norm(a) * norm(b) or 1) for a, b in zip(vecs, vecs[1:])]
+    srt, k = sorted(dist), (len(dist) - 1) * config.SEMANTIC_PERCENTILE / 100  # 백분위 (numpy와 같은 선형 보간)
+    cut = srt[int(k)] + (srt[min(int(k) + 1, len(srt) - 1)] - srt[int(k)]) * (k - int(k))
+    groups, cur = [], [sents[0]]
+    for s, d in zip(sents[1:], dist):
+        if d > cut:
+            groups.append(cur)
+            cur = []
+        cur.append(s)
+    return [p for g in groups + [cur] for p in pack(g, size, overlap)]
+
+
+TEXT_SPLITTERS = {"recursive": split_recursive, "sentence": split_sentence, "semantic": split_semantic}
 
 
 # ---------------- 문단 (PARAGRAPH_FILES) ----------------
@@ -117,10 +196,10 @@ def split_table_rows(header_lines, row_lines, suffix, size):
     return parts + [render(cur)] if cur or not parts else parts
 
 
-def split_markdown(text, size, overlap):
-    """OCR·Gemini 마크다운: 표 구간(| 로 시작하는 줄)은 행 단위, 나머지는 길이 기준"""
+def split_markdown(text, size, overlap, split=split_recursive):
+    """마크다운(md·txt, OCR·Gemini): 표 구간(| 로 시작하는 줄)은 행 단위, 나머지는 split(기본 길이 기준)"""
     pieces, buf, lines, i = [], [], text.split("\n"), 0
-    flush = lambda: pieces.extend(splitter(size, overlap).split_text("\n".join(buf))) if buf else None
+    flush = lambda: pieces.extend(split("\n".join(buf), size, overlap)) if buf else None
     while i < len(lines):
         if not lines[i].lstrip().startswith("|"):
             buf.append(lines[i])
@@ -166,9 +245,9 @@ def is_paragraph_doc(pages):
     return bool(text_pages) and two_col >= len(text_pages) / 2 and avg >= config.PARAGRAPH_MIN_CHARS
 
 
-def chunk_page(r, by_paragraph, size, overlap, drop_lines):
+def chunk_page(r, by_paragraph, size, overlap, drop_lines, method="recursive"):
     """한 페이지 -> [(텍스트, content_type, 메타데이터)] (읽기 순서)"""
-    out, text_buf = [], []
+    out, text_buf, split = [], [], TEXT_SPLITTERS[method]
     para_splitter = splitter(PAPER_MAX, PAPER_OVERLAP, separators=["다. ", ". ", " ", ""], keep_separator="end")
 
     def flush_text():
@@ -177,7 +256,7 @@ def chunk_page(r, by_paragraph, size, overlap, drop_lines):
         text = "\n".join(text_buf)
         text_buf.clear()
         if not by_paragraph:
-            out.extend((p, "text", {"method": f"recursive_{size}_{overlap}"}) for p in splitter(size, overlap).split_text(text))
+            out.extend((p, "text", {"method": f"{method}_{size}_{overlap}"}) for p in split(text, size, overlap))
             return
         for para in split_paragraphs(text, drop_lines):
             if len(para) <= PAPER_MAX:
@@ -194,7 +273,7 @@ def chunk_page(r, by_paragraph, size, overlap, drop_lines):
             continue
         flush_text()  # 본문이 아닌 블록을 만나면 그 전까지의 본문을 먼저 자른다
         if ct == "markdown":
-            out.extend((p, "text", {"method": "markdown"}) for p in split_markdown(b["text"], size, overlap))
+            out.extend((p, "text", {"method": "markdown"}) for p in split_markdown(b["text"], size, overlap, split))
         elif ct == "table":
             header = markdown_table(b["headers"], []).split("\n")
             out.extend((p, "table", {"table_id": b["table_id"], "method": "table_rows"})
@@ -217,8 +296,10 @@ def chunk_page(r, by_paragraph, size, overlap, drop_lines):
     return [(t.strip(), ct, m) for t, ct, m in out if len(t.strip()) >= config.MIN_CHUNK]
 
 
-def build(size, overlap):
-    name = config.config_name(size, overlap)
+def build(size, overlap, method=config.CHUNK_METHOD):
+    if method not in TEXT_SPLITTERS:
+        raise SystemExit(f"알 수 없는 분할 방식 {method!r} (가능: {', '.join(TEXT_SPLITTERS)})")
+    name = config.config_name(size, overlap, method)
     out_dir = config.CHUNK_DIR / name
     chunks = []
     for f in jsonl_files():
@@ -227,7 +308,7 @@ def build(size, overlap):
         by_paragraph = is_paragraph_doc(pages)
         drop = running_lines(pages) if by_paragraph else frozenset()
         for r in pages:
-            for i, (text, ct, meta) in enumerate(chunk_page(r, by_paragraph, size, overlap, drop)):
+            for i, (text, ct, meta) in enumerate(chunk_page(r, by_paragraph, size, overlap, drop, method)):
                 chunks.append({
                     "chunk_id": f"{p0['domain']}/{f.stem}/p{r['page_no']:03d}/c{i:02d}",
                     "text": text,
@@ -270,8 +351,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--size", type=int, default=config.CHUNK_SIZE)
     parser.add_argument("--overlap", type=int, default=config.CHUNK_OVERLAP)
+    parser.add_argument("--method", choices=TEXT_SPLITTERS, default=config.CHUNK_METHOD, help="본문 분할 방식")
     args = parser.parse_args()
-    out_dir, chunks = build(args.size, args.overlap)
+    out_dir, chunks = build(args.size, args.overlap, args.method)
     print(f"청크 {len(chunks)}개 -> {out_dir} (STATS.md, preview/)")
 
 
