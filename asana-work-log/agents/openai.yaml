@@ -1,0 +1,4 @@
+interface:
+  display_name: "Asana 업무 기록"
+  short_description: "그날 한 일을 Asana 기술 지원 작업의 하위 작업으로 [YY.MM.DD] 한 줄 기록"
+  default_prompt: "$asana-work-log를 사용해 오늘 한 일을 아사나에 기록해 주세요."

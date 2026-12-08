@@ -16,6 +16,7 @@ Codex와 Claude Code에서 쓰는 개인 스킬 모음입니다.
 | **장애 조치 보고서** | `$incident-fix-report` | 장애를 재현·추적해 고치고 그 과정을 보고서로 기록 | 코드 수정 · 회귀 테스트, HTML 보고서, 남은 일 목록 |
 | **업무 안내 메일** | `$work-update-email` | 조치·개선 내용을 발주처 담당자용 메일로 정리 | 붙여넣기용 메일 초안, 보내기 전 확인 메모 |
 | **유지보수 월간보고** | `$monthly-maintenance-report` | 지난달 양식을 틀로 월간보고(hwpx)·주간보고·관리대장(xlsx) 작성 | 수정된 hwpx·xlsx, 바꾼 곳 목록, 백업 위치 |
+| **Asana 업무 기록** | `$asana-work-log` | 그날 한 일을 Asana 기술 지원 작업 아래 `[YY.MM.DD]한 일` 하위 작업으로 기록 | 등록한 제목과 링크 (등록 전 미리보기 확인) |
 
 <br>
 
@@ -55,8 +56,13 @@ cd personal-agent-skills
 | 장애 조치 | `$incident-fix-report 예약 현황이 계속 실패하는데 원인 찾아서 고쳐줘` |
 | 조치 보고서 | `$incident-fix-report 오늘 고친 거 인수인계용 보고서로 정리해줘` |
 | 업무 안내 메일 | `$work-update-email 오늘 담당부서 검색 개선한 거 주무관님께 메일로 정리해줘` |
+| Asana 업무 기록 | `$asana-work-log 오늘 한 일 세종 기술 지원에 올려줘` |
 
 솔리드 이엔지 학습 기록은 지정된 노션 페이지 아래에 `2026.11.20 (쿠버네티스 Service)` 같은 제목으로 만들어요. 본문에는 오늘 배운 내용과 예시 코드, 어려울 수 있는 점, 헷갈린 부분(`없음` 포함), 업무에서 할 수 있는 일을 순서대로 적어요.
+
+<br>
+
+Asana 업무 기록은 처음 한 번 설정이 필요해요. 설치된 스킬 폴더에 `.env`(`ASANA_TOKEN=개인 액세스 토큰`, [발급](https://app.asana.com/0/my-apps))와 `targets.json`(`targets.example.json`을 복사해 프로젝트·섹션·작업 이름 입력)을 만들고 `python scripts/asana_log.py check`로 확인해요. 두 파일은 git에 올리지 않아요.
 
 <br>
 

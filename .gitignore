@@ -3,3 +3,7 @@ Thumbs.db
 desktop.ini
 *.tmp
 
+# 개인 설정 (토큰·회사 정보) - 올리지 않는다
+.env
+asana-work-log/targets.json
+__pycache__/

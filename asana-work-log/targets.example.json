@@ -1,0 +1,19 @@
+{
+  "_설명": "targets.json으로 복사해 쓴다 (git에 올리지 않는다). workspace는 Asana 주소 app.asana.com/1/<여기>/project/... 의 숫자, 비우면 자동. task_gid는 check 명령이 알려 준다(선택).",
+  "workspace": "",
+  "targets": {
+    "고객사A": {
+      "aliases": ["A"],
+      "project": "ICT_고객사A",
+      "section": "기술 지원",
+      "task": "기술 지원"
+    },
+    "고객사B": {
+      "aliases": ["B"],
+      "project": "ICT_고객사B",
+      "section": "기술 지원_AI",
+      "task": "기술 지원",
+      "task_gid": ""
+    }
+  }
+}
