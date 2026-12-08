@@ -62,7 +62,45 @@ cd personal-agent-skills
 
 <br>
 
-Asana 업무 기록은 처음 한 번 설정이 필요해요. 설치된 스킬 폴더에 `.env`(`ASANA_TOKEN=개인 액세스 토큰`, [발급](https://app.asana.com/0/my-apps))와 `targets.json`(`targets.example.json`을 복사해 프로젝트·섹션·작업 이름 입력)을 만들고 `python scripts/asana_log.py check`로 확인해요. 두 파일은 git에 올리지 않아요.
+## Asana 업무 기록 상세
+
+그날 한 일을 정해 둔 작업(예: `기술 지원`) 아래 **하위 작업 한 줄**로 남겨요. 본문은 쓰지 않아요.
+
+```
+기술 지원
+ ├─ [26.12.07]오늘의 알리미 개발·배포, 담당 부서 검색 유사도 조정
+ └─ [26.12.08]AI챗봇 질문 분류 오류 개선, 알리미 필터 추가   ← 새 기록은 맨 아래에
+```
+
+| 항목 | 내용 |
+|:---|:---|
+| 제목 | `[YY.MM.DD]한 일, 한 일 (보충)` · 최근 기록을 읽어 말투를 맞춰요 |
+| 마감일 · 담당자 | 그 날짜 · 나 (토큰 주인) |
+| 등록 | 미리보기를 보여 주고 **확인한 뒤에만** 올려요 |
+| 같은 날짜 기록이 있으면 | 멈추고 물어봐요 → 기존 제목에 이어 붙이기 또는 따로 만들기 |
+
+### 처음 한 번 설정
+
+| 순서 | 할 일 |
+|:---:|:---|
+| 1 | [app.asana.com/0/my-apps](https://app.asana.com/0/my-apps)에서 **새 액세스 토큰 만들기** → 바로 복사 (다시 볼 수 없어요) |
+| 2 | `%USERPROFILE%\.asana-work-log\.env` 파일에 `ASANA_TOKEN=복사한토큰` 한 줄 |
+| 3 | 같은 폴더에 `targets.json` (스킬의 `targets.example.json`을 복사해 프로젝트 · 섹션 · 작업 이름과 별칭 입력) |
+| 4 | 스킬 폴더에서 `python scripts/asana_log.py check` → 토큰과 기록할 곳을 찾는지 확인 (읽기만 해요) |
+
+설정 폴더(`~/.asana-work-log/`)는 Claude · Codex에 같이 설치해도 한 번만 두면 돼요. 토큰과 회사 · 고객 이름이 들어가니 git에 올리지 않아요.
+
+### 직접 실행할 때
+
+```powershell
+python scripts/asana_log.py list 세종                        # 최근 기록
+python scripts/asana_log.py add 세종 "한 일, 한 일"           # 미리보기
+python scripts/asana_log.py add 세종 "한 일, 한 일" --yes     # 등록 (--date 2026-12-05로 다른 날짜)
+python scripts/asana_log.py append 세종 "더한 일" --yes       # 같은 날 기록 뒤에 이어 붙이기
+python scripts/asana_log.py delete <gid> --yes               # 잘못 만든 기록 지우기 (휴지통에서 복구 가능)
+```
+
+필요한 것은 Python만이에요 (표준 라이브러리만 써서 설치할 패키지가 없어요).
 
 <br>
 
