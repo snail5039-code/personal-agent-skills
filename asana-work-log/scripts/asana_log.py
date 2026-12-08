@@ -182,7 +182,8 @@ def cmd_add(args, config):
     alias, t = pick_target(args.target, config)
     parent = resolve(t, config)
     name = title_of(args.date, args.text)
-    dup = same_day(subtasks(parent), args.date)
+    existing = subtasks(parent)  # 화면 순서 (위 -> 아래)
+    dup = same_day(existing, args.date)
     if dup and not args.force:
         print("같은 날짜 기록이 이미 있습니다 (append로 이어 붙이거나 --force로 따로 만드세요):")
         for s in dup:
@@ -194,6 +195,8 @@ def cmd_add(args, config):
     me = api("GET", "/users/me", {"opt_fields": "gid"})["data"]["gid"]
     made = api("POST", f"/tasks/{parent}/subtasks", {"opt_fields": "name,permalink_url"},
                {"name": name, "due_on": args.date.isoformat(), "assignee": me})["data"]
+    if existing:  # Asana는 새 하위 작업을 맨 위에 넣는다 -> 기존 마지막 기록 바로 아래로 옮긴다
+        api("POST", f"/tasks/{made['gid']}/setParent", data={"parent": parent, "insert_after": existing[-1]["gid"]})
     print(f"등록했습니다: {made['name']}\n{made.get('permalink_url', '')}\n(gid {made['gid']})")
 
 

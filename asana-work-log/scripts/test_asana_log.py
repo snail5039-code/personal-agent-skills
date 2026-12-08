@@ -42,6 +42,8 @@ class FakeAsana:
             made = {"gid": "NEW", "permalink_url": "u-new", **data}
             self.subs["T1"].append(made)
             return {"data": made}
+        if method == "POST" and path.endswith("/setParent"):
+            return {"data": {}}
         if method == "PUT":
             return {"data": {}}
         if method == "GET" and path == "/tasks/S1":
@@ -88,7 +90,9 @@ def test_add_preview_does_not_write(fake, capsys):
 def test_add_with_yes_creates_subtask(fake, capsys):
     run("add", "공주", "서비스 점검", "--date", "2026-12-08", "--yes")
     assert writes(fake) == [("POST", "/tasks/T1/subtasks",
-                             {"name": "[26.12.08]서비스 점검", "due_on": "2026-12-08", "assignee": "ME"})]
+                             {"name": "[26.12.08]서비스 점검", "due_on": "2026-12-08", "assignee": "ME"}),
+                            # 맨 위가 아니라 기존 마지막 기록(S1) 아래로
+                            ("POST", "/tasks/NEW/setParent", {"parent": "T1", "insert_after": "S1"})]
     assert "u-new" in capsys.readouterr().out
 
 
