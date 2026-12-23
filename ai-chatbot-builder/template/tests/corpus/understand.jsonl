@@ -1,0 +1,10 @@
+{"text": "회의실 예약하고 싶어", "active": null, "expect": "booking"}
+{"text": "내일 3시에 회의실 B 잡아줘", "active": null, "expect": "booking"}
+{"text": "내 예약 보여줘", "active": null, "expect": "booking"}
+{"text": "모레 오후 2시", "active": "booking", "expect": "booking"}
+{"text": "B로 할게", "active": "booking", "expect": "booking"}
+{"text": "신청 자격이 어떻게 돼?", "active": null, "expect": "rag"}
+{"text": "제출 서류 알려줘", "active": null, "expect": "rag"}
+{"text": "그럼 마감일은?", "active": "rag", "expect": "rag"}
+{"text": "운영 시간 알려줘", "active": null, "expect": "rag"}
+{"text": "예약 말고 신청 방법 알려줘", "active": "booking", "expect": "rag"}

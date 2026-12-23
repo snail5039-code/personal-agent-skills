@@ -34,6 +34,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 문단이 뚜렷한 보고서·안내문 | `CHUNK_METHOD="paragraph"`·`"sentence"` 후보 |
 | 영어 위주 | BM25 토크나이저(`retriever.BM25Search.tokenize`)를 공백·소문자 기반으로 |
 | 챗봇처럼 이어 묻는 용도 | `python -m rag.agent --chat`으로 후속 질문 확인. 서비스로 쓰면 `rag.serve`(FastAPI, `CHAT_DB`로 대화 기억 유지) |
+| 문서 답변 말고 예약·조회 등 다른 기능도 있는 챗봇 | RAG를 만든 뒤 `ai-chatbot-builder` 뼈대의 `rag` 기능으로 붙인다 |
 | 연도·종류·부서 등 문서 속성으로 묻는 질문이 많음 | `data/doc_meta.csv`(file_name + 속성 열)를 만들어 문서 조건 검색 |
 | 한국어 공문·HWP가 많고 외부 API 사용 가능 | `PDF_EXTRACTOR=upstage` 후보 (UPSTAGE_API_KEY, 문서를 외부로 보낸다 → 사용자 확인) |
 
@@ -53,7 +54,7 @@ python <스킬 경로>/scripts/profile_docs.py <문서 폴더> --out <프로젝�
 | 추출 | `python -m rag.extract` | `output/extracted/INDEX.md`: 오류 0, 스캔형 수가 예상과 맞는지. 미리보기 2~3개를 열어 표·읽기 순서·머리말 제거 확인 |
 | OCR (선택) | `python -m rag.ocr` | 미리보기에서 OCR 글자 품질, "Vision 대기" 수 |
 | 그림 (선택) | `python -m rag.figures --limit 5` → 확인 후 `python -m rag.figures` | 차트 값·도식 관계가 원본 PNG와 맞는지 |
-| 청킹 | `python -m rag.chunk` (비교: `--method sentence`·`paragraph`·`heading`·`semantic`, `--size`·`--overlap`) | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단·문장 끊김 |
+| 청킹 | `python -m rag.chunk` (비교: `--method sentence`·`paragraph`·`heading`·`semantic`, `--size`·`--overlap`) | `STATS.md`의 종류별 개수·길이, `preview/`에서 표 헤더 반복·문단·문장 끊김. 보류(`held.jsonl`)가 있으면 사용자에게 보여 주고, 정상 문서라고 확인한 파일만 `data/ingest_allow.txt`에 적는다 |
 | 임베딩 | `python -m rag.embed` 후 `--query "문서에 있는 질문"` | 검색 결과가 맞는 문서·쪽인지 |
 | 에이전트 | `python -m rag.agent "질문" --show-searches` | 답·근거 쪽·검색 횟수, 문서에 없는 질문은 보류하는지 |
 | 대화 (선택) | `python -m rag.agent --chat` | "그럼 그건?" 같은 후속 질문에서 검색어에 생략된 대상이 채워지는지 |
@@ -73,7 +74,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --limit 5           #
 python -m rag.evaluate agent --golden data/<골든셋>.csv                     # 전체 (끊겨도 이어서)
 python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          # 기본 RAG와 비교
 ```
-`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. 검색이 원인인데 청크·FETCH_K 조정으로 안 풀리면 리랭커(`.env`의 `RERANKER_MODEL`)를 켜고 `evaluate retrieval`의 `agent`·`agent_norerank`를 비교한다. 느리면 report의 `검색 초`로 검색과 LLM 중 어느 쪽이 느린지 먼저 본다. 후속 질문에서 검색어가 엉뚱하면 `config.QUERY_REWRITE = True`를 비교한다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
+`report.md`의 실패 사례를 [결정 근거와 튜닝](references/decisions.md)의 증상별 조치표로 진단하고 한 번에 하나씩 바꿔 다시 평가한다. 검색이 원인인데 청크·FETCH_K 조정으로 안 풀리면 리랭커(`.env`의 `RERANKER_MODEL`)를 켜고 `evaluate retrieval`의 `agent`·`agent_norerank`를 비교한다. 느리면 report의 `검색 초`로 검색과 LLM 중 어느 쪽이 느린지 먼저 본다. 후속 질문에서 검색어가 엉뚱하면 `config.QUERY_REWRITE = True`를 비교한다. 문서에 없는 질문에 엉뚱한 근거로 답하면 `.env`의 `VECTOR_MAX_DISTANCE`·`RERANK_MIN_SCORE`를 켜고 `--tag`를 붙여 비교한다. LLM 답은 같은 설정에서도 1~2%p 흔들리므로 비슷한 결과는 `--tag run2`로 한 번 더 돌려 비교한다.
 
 ## 코드 원칙
 - 설정값은 `rag/config.py`에만, 여러 단계가 쓰는 도구는 `rag/common.py`에만 둔다. 같은 로직을 두 파일에 복사하지 않는다.
@@ -82,6 +83,7 @@ python -m rag.evaluate agent --golden data/<골든셋>.csv --mode rag          #
 - 새 문서 형식은 `rag/extract/formats.py`에 함수 하나를 추가하고 `EXTRACTORS`에 등록한다. 결과는 반드시 같은 페이지 dict 형식이어야 한다 (청킹 이후 단계는 형식을 모른다).
 - 단계마다 결과를 파일로 남기고(JSONL·미리보기 md·report.md), 다시 실행하면 이어서 하도록 유지한다.
 - 코드를 고치면 `pytest`를 돌린다. 새 기능에는 `tests/`의 가짜 LLM·검색기(`conftest.py`)로 테스트를 하나 더한다.
+- 보안 검사(`rag/guards.py`)는 끄지 않는다. 오탐이 있으면 패턴을 고치거나 파일을 허용 목록에 넣는다.
 - 프롬프트를 바꾸면 `config.PROMPT_VERSION`을 올린다 (평가 결과 폴더가 섞이지 않게).
 - 주석·docstring은 템플릿처럼 한국어로, 파일 맨 위에 규칙·흐름·실행 방법을 쓴다.
 

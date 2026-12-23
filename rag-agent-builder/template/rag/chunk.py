@@ -30,6 +30,7 @@ from collections import Counter
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from rag import config
+from rag import guards
 from rag.common import jsonl_files, load_doc_meta, load_pages, markdown_row, markdown_table, norm_name, write_jsonl
 
 PAPER_MAX, PAPER_OVERLAP = 800, 100   # 문단이 이보다 길면 자른다
@@ -362,9 +363,25 @@ def build(size, overlap, method=config.CHUNK_METHOD):
                                  "unit": r.get("unit", "page"), "page_type": r["page_type"], "content_type": ct,
                                  "doc_type": "paragraph" if by_paragraph else "general", **meta, **extra},
                 })
+    chunks, held = hold_suspicious(chunks)
     write_jsonl(out_dir / "chunks.jsonl", chunks)
+    write_jsonl(out_dir / "held.jsonl", held)
+    if held:
+        print(f"  보류 {len(held)}개 (지시문·숨김 문자 의심) -> {out_dir / 'held.jsonl'}. "
+              f"확인 후 넣으려면 {config.INGEST_ALLOW.name}에 파일명을 적고 다시 청킹")
     write_stats(out_dir, name, chunks)
     return out_dir, chunks
+
+
+def hold_suspicious(chunks):
+    """guards.scan에 걸린 청크를 뺀다 (data/ingest_allow.txt에 적은 파일은 통과) -> (넣을 청크, 보류 청크)"""
+    path = config.INGEST_ALLOW
+    allow = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
+    keep, held = [], []
+    for c in chunks:
+        reasons = [] if c["metadata"]["file_name"] in allow else guards.scan(c["text"])
+        (held if reasons else keep).append({**c, "held_reasons": reasons} if reasons else c)
+    return keep, held
 
 
 def write_stats(out_dir, name, chunks):

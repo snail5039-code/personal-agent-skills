@@ -82,6 +82,16 @@ def rrf(*ranked_lists, top):
     return [items[cid] for cid in sorted(scores, key=lambda x: -scores[x])[:top]]
 
 
+def cut_far(pairs, max_dist=None, margin=None):
+    """[(문서, 거리)] 거리순 -> min(절대 상한, 1위 거리 + 여유)보다 먼 것을 뺀다 (설정이 없으면 그대로)"""
+    max_dist = config.VECTOR_MAX_DISTANCE if max_dist is None else max_dist
+    margin = config.VECTOR_DISTANCE_MARGIN if margin is None else margin
+    if not pairs or (max_dist is None and margin is None):
+        return pairs
+    limit = min(x for x in (max_dist, pairs[0][1] + margin if margin is not None else None) if x is not None)
+    return [(d, s) for d, s in pairs if s <= limit]
+
+
 def join_overlap(a, b, max_overlap=100):
     """이어진 두 청크를 합친다. 청킹 overlap으로 b 앞부분이 a 끝과 같으면 한 번만 쓴다"""
     for n in range(min(len(a), len(b), max_overlap), 0, -1):
@@ -120,7 +130,8 @@ class Retriever:
         return [self.by_id[d.metadata["chunk_id"]] for d in docs]
 
     def similarity(self, query, k, domain=None, filters=None):
-        return self._rows(self.store.similarity_search(query, k=k, filter=chroma_where(conditions(domain, filters))))
+        pairs = self.store.similarity_search_with_score(query, k=k, filter=chroma_where(conditions(domain, filters)))
+        return self._rows(d for d, _ in cut_far(pairs))
 
     def mmr(self, query, k, domain=None, filters=None):
         return self._rows(self.store.max_marginal_relevance_search(
@@ -165,6 +176,8 @@ class Retriever:
     def rerank(self, query, hits, k):
         scores = self.reranker.predict([(query, h["text"]) for h in hits])
         ranked = sorted(zip(scores, hits), key=lambda x: -x[0])[:k]
+        if config.RERANK_MIN_SCORE is not None:
+            ranked = [(s, h) for s, h in ranked if s >= config.RERANK_MIN_SCORE]
         return [{**h, "rerank_score": float(s)} for s, h in ranked]  # 점수는 그래프 분기(top_score)에 쓴다
 
     def search(self, query, domain=None, k=None, rerank=None, filters=None):

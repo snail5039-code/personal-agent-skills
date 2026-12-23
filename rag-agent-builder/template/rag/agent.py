@@ -14,6 +14,8 @@ RagAgent - 그래프 (build_graph)
             filters = data/doc_meta.csv 열 조건 ("연도=2025, 종류=공고")
 - finalize: 최초 포함 MAX_SEARCHES회를 넘는 검색 호출을 막고, 지금까지 결과로 답하게 한다
 - respond : Answer 툴 인자를 검증해 최종 답으로 확정 (근거 판단 judgement -> status -> answer)
+            답의 URL 중 이번 검색 결과에 없던 것은 지운다 (guards, 실행 기록 removed_urls)
+- 검색 결과 중 지시문·숨김 문자가 든 청크는 LLM에게 보여 주지 않는다 (guards.scan)
 - 보류: 끝까지 근거가 없으면 status="withheld"
 - 후속 질문: RagAgent(memory=True)면 thread_id별로 대화를 기억한다 (LangGraph checkpointer).
   "그럼 그건?"처럼 이어 묻는 질문은 생략된 대상을 채운 검색어로 검색한다
@@ -47,9 +49,9 @@ from typing import Annotated, Literal, Optional, TypedDict
 from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError
 
-from rag import config
+from rag import config, guards
 from rag.common import append_jsonl, chat_model
 from rag.retriever import Retriever
 
@@ -120,6 +122,14 @@ class Answer(BaseModel):
     status: Literal["answered", "withheld"] = Field(description="answered=답변, withheld=근거 부족으로 보류")
     answer: str = Field(description="한국어 답변. 보류면 근거를 찾지 못했다는 안내")
     citations: list[Citation] = Field(default_factory=list, description="답에 쓴 근거")
+    _removed_urls: list[str] = PrivateAttr(default_factory=list)  # guard_answer가 지운 URL (LLM 툴 정의에는 안 보인다)
+
+
+def to_answer(d):
+    """guard_answer 결과 dict -> Answer (지운 URL은 실행 기록용으로 붙여 둔다)"""
+    a = Answer.model_validate(d)
+    a._removed_urls = d.get("removed_urls", [])
+    return a
 
 
 def format_results(chunks):
@@ -144,9 +154,16 @@ def parse_filters(text):
 
 
 def timed_search(retriever, query, domain=None, filters=None):
+    """검색 + 지시문이 든 청크 빼기 (guards.scan: 답변 재료로 넘기지 않는다)"""
     t0 = time.time()
     chunks = retriever.search(query, domain=domain, filters=filters) if filters else retriever.search(query, domain=domain)
-    return chunks, round(time.time() - t0, 2)
+    return [c for c in chunks if not guards.scan(c["text"])], round(time.time() - t0, 2)
+
+
+def guard_answer(answer, searches):
+    """답에서 이번 질문의 검색 결과에 없던 URL을 지운다 (answer: Answer.model_dump)"""
+    text, removed = guards.strip_unknown_urls(answer["answer"], [c["text"] for s in searches for c in s["chunks"]])
+    return {**answer, "answer": text, "removed_urls": removed}
 
 
 class BaseRunner:
@@ -174,6 +191,7 @@ class BaseRunner:
             "answer": answer.answer if answer else "",
             "judgement": answer.judgement if answer else "",
             "citations": [c.model_dump() for c in answer.citations] if answer else [],
+            "removed_urls": answer._removed_urls if answer else [],  # 검색 결과에 없어서 답에서 지운 링크
             "n_searches": sum(not s["blocked"] for s in searches),
             "searches": [{k: v for k, v in s.items() if k != "chunks"} for s in searches],
             "retrieved_chunk_ids": sorted({cid for s in searches for cid in s["chunk_ids"]}),
@@ -209,7 +227,7 @@ class RagAgent(BaseRunner):
 
     @staticmethod
     def _answer(state):
-        return Answer.model_validate(state["answer"]) if state and state.get("answer") else None
+        return to_answer(state["answer"]) if state and state.get("answer") else None
 
     def run(self, question, thread_id=None):
         state = self.graph.invoke(*self._start(question, thread_id))
@@ -336,7 +354,8 @@ def build_graph(llm, retriever, checkpointer=None):
             content = "처리하지 않은 호출"
             if call["name"] == "Answer" and answer is None:
                 try:
-                    answer, content = Answer.model_validate(call["args"]).model_dump(), "답변 완료"
+                    answer = guard_answer(Answer.model_validate(call["args"]).model_dump(), state["searches"])
+                    content = "답변 완료"
                 except ValidationError as e:
                     content = f"Answer 형식 오류. 고쳐서 다시 낸다: {e}"
             messages.append(ToolMessage(content, tool_call_id=call["id"]))
@@ -364,7 +383,8 @@ class BasicRag(BaseRunner):
         chunks, sec = timed_search(self.retriever, question)
         answer = self.llm.with_structured_output(Answer).invoke(
             BASIC_RAG_PROMPT.format(question=question, context=format_results(chunks)))
-        return answer, [search_record(question, None, chunks, sec)]
+        searches = [search_record(question, None, chunks, sec)]
+        return (to_answer(guard_answer(answer.model_dump(), searches)) if answer else None), searches
 
 
 RUNNERS = {"agent": RagAgent, "rag": BasicRag}

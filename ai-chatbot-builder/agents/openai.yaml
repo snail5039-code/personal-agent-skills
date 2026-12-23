@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 챗봇 만들기"
+  short_description: "질문 이해·대화 기억·버튼·확인 흐름을 갖춘 한국어 챗봇 뼈대와 기능 붙이기"
+  default_prompt: "$ai-chatbot-builder를 사용해 이 기능들로 챗봇 뼈대를 만들어 주세요."

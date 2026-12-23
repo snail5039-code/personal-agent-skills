@@ -25,6 +25,7 @@ JSONL_DIR = EXTRACT_DIR / "jsonl"             # 페이지별 추출 결과 (청�
 IMAGES_DIR = EXTRACT_DIR / "images"           # OCR한 이미지 영역 PNG
 FIG_DIR = EXTRACT_DIR / "figures"             # Gemini로 변환한 그림 PNG + 결과
 FIG_RESULTS = FIG_DIR / "results.jsonl"       # 그림 변환 결과 (문서가 바뀌거나 지워지면 추출 단계가 그 문서 것을 지운다)
+INGEST_ALLOW = DATA_DIR / "ingest_allow.txt"  # (선택) 보안 검사(guards.scan)에 걸려도 넣을 파일명 (한 줄에 하나)
 DOC_META = DATA_DIR / "doc_meta.csv"          # (선택) 문서별 메타데이터: file_name + 아무 열(연도·종류 등) -> 검색 필터
 CHUNK_DIR = OUT_DIR / "chunks"
 EVAL_DIR = OUT_DIR / "eval"
@@ -73,6 +74,12 @@ RRF_C = 60
 # (선택) 크로스인코더 리랭커: Hybrid 후보 FETCH_K개를 다시 정렬해 TOP_K개. 비우면 끈다
 # 예: BAAI/bge-reranker-v2-m3 (다국어·한국어). sentence-transformers 설치 필요, 켜기 전후를 evaluate retrieval로 비교
 RERANKER_MODEL = os.getenv("RERANKER_MODEL", "")
+# (선택) 먼 결과 버리기. 비우면 끈다. 켜기 전후를 evaluate로 비교한다 (값은 임베딩·리랭커 모델마다 다르다)
+# 벡터: 코사인 거리가 min(VECTOR_MAX_DISTANCE, 1위 거리 + VECTOR_DISTANCE_MARGIN)보다 먼 후보는 버린다
+VECTOR_MAX_DISTANCE = float(os.getenv("VECTOR_MAX_DISTANCE") or 0) or None
+VECTOR_DISTANCE_MARGIN = float(os.getenv("VECTOR_DISTANCE_MARGIN") or 0) or None
+# 리랭커: 점수가 이보다 낮은 결과는 버린다 (다 버려지면 에이전트는 "검색 결과 없음"을 보고 재검색·보류)
+RERANK_MIN_SCORE = float(os.getenv("RERANK_MIN_SCORE")) if os.getenv("RERANK_MIN_SCORE") else None
 
 # ---------------- 에이전트 ----------------
 MAX_SEARCHES = 3      # 최초 포함 최대 검색 횟수

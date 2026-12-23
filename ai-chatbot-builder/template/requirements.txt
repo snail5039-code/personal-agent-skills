@@ -1,0 +1,15 @@
+# 챗봇 뼈대 (질문 이해·대화 상태·그래프·API)
+langchain==1.4.3
+langgraph==1.2.25
+langchain-core==1.6.6
+langchain-google-genai==4.4.0   # 기본 모델 (다른 provider면 langchain-openai·langchain-anthropic 등으로)
+pydantic==2.13.5
+python-dotenv==1.2.3
+
+fastapi==0.168.4
+uvicorn==0.58.0
+
+pytest==9.2.0
+httpx==0.29.0                   # fastapi TestClient
+
+# 문서 검색(bot/features/rag.py)을 붙이면 rag-agent-builder 프로젝트의 requirements.txt도 설치한다

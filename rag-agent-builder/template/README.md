@@ -46,6 +46,19 @@ python -m rag.serve --port 8000       # 8. (선택) 서비스 API
 | 문서 조건 검색 | **없음**, `data/doc_meta.csv`의 열 (연도·종류 등) | 아래 "문서 메타데이터" |
 | 질문 재작성 | **끔**, 켬 (후속 질문을 혼자 읽히는 질문으로) | `config.QUERY_REWRITE` |
 | 대화 기억 (serve) | **메모리**, SQLite 파일 | `.env`의 `CHAT_DB` |
+| 먼 결과 버리기 | **끔**, 벡터 거리 상한·1위 대비 여유, 리랭커 점수 하한 | `.env`의 `VECTOR_MAX_DISTANCE`·`VECTOR_DISTANCE_MARGIN`·`RERANK_MIN_SCORE` |
+
+### 보안 검사 (`rag/guards.py`, 항상 켜짐)
+
+문서에 심은 지시(프롬프트 인젝션)와 링크 바꿔치기를 프롬프트가 아니라 코드로 막는다. LLM을 부르지 않는 정규식 검사다.
+
+| 단계 | 하는 일 |
+|---|---|
+| 청킹 | 지시문·숨김 문자가 든 청크는 넣지 않고 `output/chunks/<설정>/held.jsonl`에 보류. 확인한 파일은 `data/ingest_allow.txt`에 파일명을 적고 다시 청킹 |
+| 검색 | 답변 재료로 넘기기 전에 같은 검사로 한 번 더 뺀다 |
+| 답변 | 이번 질문에서 검색한 청크 본문에 없던 URL은 답에서 지운다 (실행 기록 `removed_urls`) |
+
+잘 걸리지 않거나 너무 많이 걸리면 `guards.INSTRUCTION` 패턴을 고친다.
 
 ### 문서 메타데이터 (`data/doc_meta.csv`, 선택)
 
@@ -86,6 +99,7 @@ curl -X POST localhost:8000/ask -H "Content-Type: application/json" -d '{"questi
 | `rag/embed.py`, `rag/retriever.py` | Chroma 임베딩, Hybrid(벡터+Kiwi BM25, RRF) + 앞뒤 청크 + 분야·문서 조건 보완 검색 (+ 선택 리랭커) |
 | `rag/agent.py` | 에이전트 그래프(재검색·보류·대화 기억·선택 질문 재작성, 분기는 `route_*`) / 기본 RAG(1회 검색) |
 | `rag/evaluate.py` | 골든셋 평가 (검색 hit·MRR / 에이전트 정답률·근거 적중·보류·검색 시간) |
+| `rag/guards.py` | 보안 검사: 지시문·숨김 문자 탐지, 답의 모르는 링크 지우기 |
 | `rag/serve.py` | (선택) FastAPI 서비스: `/ask`, `/ask/stream` |
 | `tests/` | 가짜 LLM·검색기로 도는 테스트 (그래프·청킹·추출·검색기·서비스). 코드를 고친 뒤 `pytest` |
 
